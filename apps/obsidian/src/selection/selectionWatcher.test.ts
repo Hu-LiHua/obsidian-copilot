@@ -26,15 +26,56 @@ import { editorInfoField, type App, type MarkdownFileInfo, type Plugin } from "o
 const ISSUE_597 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/597";
 const ISSUE_794 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/794";
 const ISSUE_7 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/7";
+const ISSUE_11 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/11";
 
 const research = { path: "Research.md", basename: "Research" };
 
-function readingNote(text: string) {
+function openNoteEditor(
+  extension: Extension,
+  text: string,
+  file: { path: string; basename: string }
+): EditorView {
+  let cm: EditorView;
+  const info = {
+    file,
+    editor: {
+      listSelections: () => [
+        {
+          anchor: { line: 0, ch: cm.state.selection.main.anchor },
+          head: { line: 0, ch: cm.state.selection.main.head },
+        },
+      ],
+      getSelection: () =>
+        cm.state.sliceDoc(cm.state.selection.main.from, cm.state.selection.main.to),
+    },
+  } as unknown as MarkdownFileInfo;
+  cm = new EditorView({
+    doc: text,
+    parent: document.body,
+    extensions: [extension, (editorInfoField as unknown as StateField<unknown>).init(() => info)],
+  });
+  return cm;
+}
+
+function readingNote(
+  text: string,
+  options: {
+    file?: { path: string; basename: string };
+    plugins?: { getPlugin(id: string): unknown };
+  } = {}
+) {
   const preview = document.createElement("div");
   preview.textContent = text;
   document.body.append(preview);
-  const view = { file: research, getMode: () => "preview", previewMode: { containerEl: preview } };
-  const app = { workspace: { getActiveViewOfType: () => view, on: jest.fn() } } as unknown as App;
+  const view = {
+    file: options.file ?? research,
+    getMode: () => "preview",
+    previewMode: { containerEl: preview },
+  };
+  const app = {
+    workspace: { getActiveViewOfType: () => view, on: jest.fn() },
+    plugins: options.plugins,
+  } as unknown as App;
   return { preview, app };
 }
 
@@ -135,6 +176,22 @@ describe("selectionWatcher", () => {
 
       expect(readingSelectionReport(app, document)).toBeNull();
     });
+
+    it(`reports nothing for a selection in an obsidian-git diff carrier rendered as text (${ISSUE_11})`, () => {
+      const carrierPath = "snapshots/turn-7/before.md";
+      const { preview, app } = readingNote("Temporary carrier text", {
+        file: { path: carrierPath, basename: "before" },
+        plugins: {
+          getPlugin: (id: string) =>
+            id === "obsidian-git"
+              ? { isDiffCarrier: (target: string) => target === carrierPath }
+              : null,
+        },
+      });
+      selectText(preview.firstChild!, 9);
+
+      expect(readingSelectionReport(app, document)).toBeNull();
+    });
   });
 
   describe("watchSelections()", () => {
@@ -186,27 +243,7 @@ describe("selectionWatcher", () => {
         workspace: { on: jest.fn() },
       } as unknown as App);
       watchSelections(plugin);
-      const noteInfo = {
-        file: research,
-        editor: {
-          listSelections: () => [
-            {
-              anchor: { line: 0, ch: cm.state.selection.main.anchor },
-              head: { line: 0, ch: cm.state.selection.main.head },
-            },
-          ],
-          getSelection: () =>
-            cm.state.sliceDoc(cm.state.selection.main.from, cm.state.selection.main.to),
-        },
-      } as unknown as MarkdownFileInfo;
-      const cm = new EditorView({
-        doc: "Excerpt from the note",
-        parent: document.body,
-        extensions: [
-          extension(),
-          (editorInfoField as unknown as StateField<unknown>).init(() => noteInfo),
-        ],
-      });
+      const cm = openNoteEditor(extension(), "Excerpt from the note", research);
 
       cm.focus();
       cm.dispatch({ selection: { anchor: 0, head: 3 } });
@@ -222,6 +259,68 @@ describe("selectionWatcher", () => {
       cm.destroy();
       unload();
     });
+
+    it(`keeps a note excerpt attached when text is selected in an obsidian-git diff carrier (${ISSUE_11})`, () => {
+      const carrierPath = "snapshots/turn-7/before.md";
+      const obsidianGit = { isDiffCarrier: jest.fn((target: string) => target === carrierPath) };
+      const { plugin, extension, unload } = fakePlugin({
+        workspace: { on: jest.fn() },
+        plugins: { getPlugin: (id: string) => (id === "obsidian-git" ? obsidianGit : null) },
+      } as unknown as App);
+      watchSelections(plugin);
+
+      const note = openNoteEditor(extension(), "Excerpt from the note", research);
+      note.focus();
+      note.dispatch({ selection: { anchor: 0, head: 7 } });
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ content: "Excerpt", notePath: "Research.md" }),
+      ]);
+
+      const carrier = openNoteEditor(extension(), "Temporary carrier text", {
+        path: carrierPath,
+        basename: "before",
+      });
+      carrier.focus();
+      carrier.dispatch({ selection: { anchor: 0, head: 9 } });
+      jest.advanceTimersByTime(500);
+
+      expect(obsidianGit.isDiffCarrier).toHaveBeenCalled();
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ content: "Excerpt", notePath: "Research.md" }),
+      ]);
+      carrier.destroy();
+      note.destroy();
+      unload();
+    });
+
+    it.each([
+      ["is not enabled", () => null],
+      ["does not offer carrier detection", () => ({})],
+    ])(
+      `still attaches and clears a note excerpt when obsidian-git %s (${ISSUE_11})`,
+      (_state, getPlugin) => {
+        const { plugin, extension, unload } = fakePlugin({
+          workspace: { on: jest.fn() },
+          plugins: { getPlugin },
+        } as unknown as App);
+        watchSelections(plugin);
+        const note = openNoteEditor(extension(), "Excerpt from the note", research);
+
+        note.focus();
+        note.dispatch({ selection: { anchor: 0, head: 7 } });
+        jest.advanceTimersByTime(500);
+        expect(getSelectedTextContexts()).toEqual([
+          expect.objectContaining({ content: "Excerpt", notePath: "Research.md" }),
+        ]);
+
+        note.dispatch({ selection: { anchor: 7 } });
+        jest.advanceTimersByTime(500);
+        expect(getSelectedTextContexts()).toEqual([]);
+        note.destroy();
+        unload();
+      }
+    );
 
     it(`reads an input source after a click or key press and attaches what it reports after the debounce (${ISSUE_794})`, () => {
       const { app } = readingNote("Unrelated");

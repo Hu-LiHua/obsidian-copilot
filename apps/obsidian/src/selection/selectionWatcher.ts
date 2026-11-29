@@ -13,6 +13,23 @@ import {
 } from "obsidian";
 import { v4 as uuidv4 } from "uuid";
 
+const OBSIDIAN_GIT_PLUGIN_ID = "obsidian-git";
+
+interface DiffCarrierHost {
+  isDiffCarrier?(target: string): boolean;
+}
+
+// A rendered diff view shows a temporary carrier copy of a note, which is not a note the user chose to
+// attach as context. Only obsidian-git knows which notes are carriers.
+// https://github.com/Hu-LiHua/obsidian-copilot/issues/11
+function isObsidianGitDiffCarrier(app: App, path: string): boolean {
+  const { plugins } = app as unknown as {
+    plugins?: { getPlugin(id: string): DiffCarrierHost | null | undefined };
+  };
+  const host = plugins?.getPlugin(OBSIDIAN_GIT_PLUGIN_ID);
+  return typeof host?.isDiffCarrier === "function" && host.isDiffCarrier(path);
+}
+
 export function editorSelectionReport({
   editor,
   file,
@@ -51,6 +68,10 @@ export function readingSelectionReport(app: App, doc: Document): SelectionReport
   // selection leaves the pending one attached. https://github.com/Brevilabs/obsidian-copilot-private/issues/597
   const readingEl = view.previewMode.containerEl;
   if (!readingEl.contains(anchor) || !readingEl.contains(focus)) return null;
+
+  // A carrier file can also be shown as rendered text, when the vault opens new tabs that way.
+  // https://github.com/Hu-LiHua/obsidian-copilot/issues/11
+  if (isObsidianGitDiffCarrier(app, file.path)) return null;
 
   const content = selection.toString();
   if (!content.trim()) return { location: file.path, context: null };
@@ -95,7 +116,10 @@ export function watchSelections(
       // The originating editor identifies its note even in a popout, where
       // the active leaf may differ. https://github.com/Brevilabs/obsidian-copilot-private/issues/597
       const info = update.state.field(editorInfoField, false);
-      if (info) schedule(() => editorSelectionReport(info));
+      if (!info) return;
+      if (info.file && isObsidianGitDiffCarrier(plugin.app, info.file.path)) return;
+
+      schedule(() => editorSelectionReport(info));
     })
   );
 
