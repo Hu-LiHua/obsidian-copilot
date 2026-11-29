@@ -11,8 +11,12 @@ import {
   type RecordedParse,
 } from "@/agentMode/ui/renderedDiff/testing/recordedParserApp";
 import { TURN_DIFF_VIEW_TYPE } from "@/constants";
-import type { SnapshotDiffRequest } from "@/lib/snapshotDiffHost";
-import { logError } from "@/logger";
+import type { SnapshotDiffHost } from "@/lib/snapshotDiffHost";
+import {
+  appWithSnapshotDiffHost,
+  fakeSnapshotDiffHost,
+} from "@/lib/testing/snapshotDiffHostFixture";
+import { logError, logWarn } from "@/logger";
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { App, Command, Notice, Platform, Plugin, TFile, Workspace, WorkspaceLeaf } from "obsidian";
 
@@ -818,26 +822,26 @@ describe("TurnDiffView", () => {
         revealed: [],
         opened: 0,
       };
-      state.app = {
-        plugins: {
-          getPlugin: (id: string) => (id === "obsidian-git" ? obsidianGit : null),
-        },
-        workspace: {
-          getLeavesOfType: (type: string) => (type === TURN_DIFF_VIEW_TYPE ? state.leaves : []),
-          getLeaf: () => {
-            state.opened++;
-            const view = new TurnDiffView({ app: state.app } as unknown as WorkspaceLeaf);
-            const leaf = {
-              view,
-              setViewState: (viewState: { state: TurnDiffViewState }) =>
-                view.setState(viewState.state),
-            };
-            state.leaves.push(leaf);
-            return leaf;
+      state.app = appWithSnapshotDiffHost(
+        {
+          workspace: {
+            getLeavesOfType: (type: string) => (type === TURN_DIFF_VIEW_TYPE ? state.leaves : []),
+            getLeaf: () => {
+              state.opened++;
+              const view = new TurnDiffView({ app: state.app } as unknown as WorkspaceLeaf);
+              const leaf = {
+                view,
+                setViewState: (viewState: { state: TurnDiffViewState }) =>
+                  view.setState(viewState.state),
+              };
+              state.leaves.push(leaf);
+              return leaf;
+            },
+            revealLeaf: (leaf: unknown) => state.revealed.push(leaf),
           },
-          revealLeaf: (leaf: unknown) => state.revealed.push(leaf),
-        },
-      } as unknown as App;
+        } as unknown as App,
+        obsidianGit as SnapshotDiffHost | null
+      );
       return state;
     }
 
@@ -879,18 +883,8 @@ describe("TurnDiffView", () => {
       expect(workspace.opened).toBe(2);
     });
 
-    function fakeObsidianGit(): {
-      openSnapshotDiff: jest.Mock<Promise<void>, [SnapshotDiffRequest]>;
-    } {
-      return {
-        openSnapshotDiff: jest
-          .fn<Promise<void>, [SnapshotDiffRequest]>()
-          .mockResolvedValue(undefined),
-      };
-    }
-
     it("opens a Markdown file's diff in Obsidian Git with the turn's snapshots on the desktop app (https://github.com/Hu-LiHua/obsidian-copilot/issues/10)", async () => {
-      const obsidianGit = fakeObsidianGit();
+      const obsidianGit = fakeSnapshotDiffHost();
       const workspace = fakeWorkspace(obsidianGit);
 
       await openTurnDiff(workspace.app, change("notes/diff-demo/alpha.md"), "turn-1");
@@ -906,7 +900,7 @@ describe("TurnDiffView", () => {
     });
 
     it("sends an empty old side for a new note and an empty new side for a deleted note (https://github.com/Hu-LiHua/obsidian-copilot/issues/10)", async () => {
-      const obsidianGit = fakeObsidianGit();
+      const obsidianGit = fakeSnapshotDiffHost();
       const workspace = fakeWorkspace(obsidianGit);
 
       await openTurnDiff(
@@ -950,7 +944,7 @@ describe("TurnDiffView", () => {
       "keeps the Copilot diff for %s instead of calling Obsidian Git (https://github.com/Hu-LiHua/obsidian-copilot/issues/10)",
       async (path) => {
         jest.mocked(Notice).mockClear();
-        const obsidianGit = fakeObsidianGit();
+        const obsidianGit = fakeSnapshotDiffHost();
         const workspace = fakeWorkspace(obsidianGit);
 
         await openTurnDiff(workspace.app, change(path), "turn-1");
@@ -966,7 +960,7 @@ describe("TurnDiffView", () => {
       Platform.isMobile = true;
       try {
         jest.mocked(Notice).mockClear();
-        const obsidianGit = fakeObsidianGit();
+        const obsidianGit = fakeSnapshotDiffHost();
         const workspace = fakeWorkspace(obsidianGit);
 
         await openTurnDiff(workspace.app, change("notes/diff-demo/alpha.md"), "turn-1");
@@ -1001,6 +995,29 @@ describe("TurnDiffView", () => {
         "Obsidian Git is not available, so Copilot shows this diff instead."
       );
       expect(workspace.opened).toBe(1);
+    });
+
+    it("logs a rejected Obsidian Git diff and keeps the Copilot diff instead of rejecting the click (https://github.com/Hu-LiHua/obsidian-copilot/issues/10)", async () => {
+      jest.mocked(Notice).mockClear();
+      jest.mocked(logWarn).mockClear();
+      const failure = new Error("The diff tab could not be opened.");
+      const obsidianGit = fakeSnapshotDiffHost();
+      obsidianGit.openSnapshotDiff.mockRejectedValueOnce(failure);
+      const workspace = fakeWorkspace(obsidianGit);
+
+      await expect(
+        openTurnDiff(workspace.app, change("notes/diff-demo/alpha.md"), "turn-1")
+      ).resolves.toBeUndefined();
+
+      expect(logWarn).toHaveBeenCalledWith(
+        "[TurnDiffView] failed to open the Obsidian Git snapshot diff",
+        failure
+      );
+      expect(workspace.opened).toBe(1);
+      expect(workspace.leaves[0].view.getDiffKey()).toBe("turn-1\nnotes/diff-demo/alpha.md");
+      // The interface was there: the user does not have to be told that Obsidian Git is missing.
+      // https://github.com/Hu-LiHua/obsidian-copilot/issues/10
+      expect(Notice).not.toHaveBeenCalled();
     });
   });
 });

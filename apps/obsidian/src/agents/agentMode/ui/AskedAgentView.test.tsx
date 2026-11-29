@@ -14,9 +14,13 @@ import { AppContext } from "@/context";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LivePreviewAdapterProvider } from "@/lib/livePreview";
 import { fakeLivePreviewAdapter } from "@/lib/testing/fakeLivePreviewAdapter";
+import {
+  appWithSnapshotDiffHost,
+  fakeSnapshotDiffHost,
+} from "@/lib/testing/snapshotDiffHostFixture";
 import type { AgentTrail } from "@/agentMode/ui/AgentTrailView";
 import { formatMessageClock, formatMessageDateTime } from "@/lib/messageTime";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { App } from "obsidian";
 import React from "react";
 
@@ -49,7 +53,11 @@ jest.mock("@/agentMode/ui/AgentTrailView", () => ({
 const ISSUE = "https://github.com/Brevilabs/obsidian-copilot-private/issues/948";
 const CARDS = "https://github.com/Brevilabs/obsidian-copilot-private/issues/967";
 const STARTED = new Date(2026, 10, 16, 10, 2).getTime();
-const APP = { workspace: { getActiveFile: () => null } } as App;
+const SNAPSHOT_DIFF_HOST = fakeSnapshotDiffHost();
+const APP = appWithSnapshotDiffHost(
+  { workspace: { getActiveFile: () => null } } as App,
+  SNAPSHOT_DIFF_HOST
+);
 const SONNET: BackendState = {
   model: {
     current: { baseModelId: "sonnet", effort: null },
@@ -409,6 +417,41 @@ describe("AskedAgentView", () => {
       fireEvent.click(screen.getByRole("button", { name: "Finance/Figma.md" }));
 
       expect(openTurnDiff).toHaveBeenCalledWith(APP, change, reply.id);
+    });
+
+    it("opens a changed Markdown file's diff from the asked teammate's reply in Obsidian Git (https://github.com/Hu-LiHua/obsidian-copilot/issues/10)", async () => {
+      await turn(job("Add the Figma contact."), "Done.");
+      const reply = leo.store.getDisplayMessages().at(-1)!;
+      const change = {
+        path: "Finance/Figma.md",
+        status: "modified" as const,
+        before: "",
+        after: "Checked: yes\n",
+        additions: 1,
+        deletions: 0,
+      };
+      leo.store.setFileChanges(reply.id, [change]);
+      renderView({ status: "finished" });
+      jest.mocked(SNAPSHOT_DIFF_HOST.openSnapshotDiff).mockClear();
+      jest
+        .mocked(openTurnDiff)
+        .mockImplementationOnce(
+          jest.requireActual<typeof import("@/agentMode/ui/TurnDiffView")>(
+            "@/agentMode/ui/TurnDiffView"
+          ).openTurnDiff
+        );
+
+      fireEvent.click(screen.getByRole("button", { name: "Finance/Figma.md" }));
+
+      await waitFor(() =>
+        expect(SNAPSHOT_DIFF_HOST.openSnapshotDiff).toHaveBeenCalledWith({
+          key: `${reply.id}\nFinance/Figma.md`,
+          path: "Finance/Figma.md",
+          before: "",
+          after: "Checked: yes\n",
+          title: "Diff: Figma.md (Copilot)",
+        })
+      );
     });
 
     it(`shows no banner once the run finished (${ISSUE})`, async () => {

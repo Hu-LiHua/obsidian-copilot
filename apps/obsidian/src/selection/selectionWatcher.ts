@@ -1,3 +1,4 @@
+import { getObsidianGitPlugin } from "@/lib/obsidianGitPlugin";
 import {
   noteSelectionKey,
   reportSelection,
@@ -13,8 +14,6 @@ import {
 } from "obsidian";
 import { v4 as uuidv4 } from "uuid";
 
-const OBSIDIAN_GIT_PLUGIN_ID = "obsidian-git";
-
 interface DiffCarrierHost {
   isDiffCarrier?(target: string): boolean;
 }
@@ -23,10 +22,7 @@ interface DiffCarrierHost {
 // attach as context. Only obsidian-git knows which notes are carriers.
 // https://github.com/Hu-LiHua/obsidian-copilot/issues/11
 function isObsidianGitDiffCarrier(app: App, path: string): boolean {
-  const { plugins } = app as unknown as {
-    plugins?: { getPlugin(id: string): DiffCarrierHost | null | undefined };
-  };
-  const host = plugins?.getPlugin(OBSIDIAN_GIT_PLUGIN_ID);
+  const host = getObsidianGitPlugin(app) as DiffCarrierHost | null | undefined;
   return typeof host?.isDiffCarrier === "function" && host.isDiffCarrier(path);
 }
 

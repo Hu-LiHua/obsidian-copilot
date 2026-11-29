@@ -18,6 +18,10 @@ import { AI_SENDER, USER_SENDER } from "@/constants";
 import { AppContext } from "@/context";
 import { LivePreviewAdapterProvider, type LivePreviewAdapter } from "@/lib/livePreview";
 import { fakeLivePreviewAdapter } from "@/lib/testing/fakeLivePreviewAdapter";
+import {
+  appWithSnapshotDiffHost,
+  fakeSnapshotDiffHost,
+} from "@/lib/testing/snapshotDiffHostFixture";
 import type { App } from "obsidian";
 import { openTurnDiff } from "@/agentMode/ui/TurnDiffView";
 import { logError } from "@/logger";
@@ -830,6 +834,41 @@ describe("AgentChatMessages", () => {
       fireEvent.click(screen.getByRole("button", { name: "notes/diff-demo/alpha.md" }));
 
       expect(openTurnDiff).toHaveBeenCalledWith(app, FILE_CHANGE, "answer-1");
+    });
+
+    it("opens the clicked file's diff in Obsidian Git on the desktop app (https://github.com/Hu-LiHua/obsidian-copilot/issues/10)", async () => {
+      const obsidianGit = fakeSnapshotDiffHost();
+      const app = appWithSnapshotDiffHost({} as never, obsidianGit);
+      jest
+        .mocked(openTurnDiff)
+        .mockImplementationOnce(
+          jest.requireActual<typeof import("@/agentMode/ui/TurnDiffView")>(
+            "@/agentMode/ui/TurnDiffView"
+          ).openTurnDiff
+        );
+      renderMessages(
+        [
+          assistantMessage("answer-1", 62_000, {
+            parts: [{ kind: "thought", text: "Revise the note." }],
+            turnStopReason: "end_turn",
+            fileChanges: [FILE_CHANGE],
+          }),
+        ],
+        false,
+        { plugin: { app, manifest: { version: "4.1.0" } } as never }
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: FILE_CHANGE.path }));
+
+      await waitFor(() =>
+        expect(obsidianGit.openSnapshotDiff).toHaveBeenCalledWith({
+          key: `answer-1\n${FILE_CHANGE.path}`,
+          path: FILE_CHANGE.path,
+          before: FILE_CHANGE.before,
+          after: FILE_CHANGE.after,
+          title: "Diff: alpha.md (Copilot)",
+        })
+      );
     });
 
     it("logs a diff tab that fails to open instead of leaving the rejection unhandled", async () => {

@@ -10,8 +10,13 @@ import { AppContext } from "@/context";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LivePreviewAdapterProvider } from "@/lib/livePreview";
 import { fakeLivePreviewAdapter } from "@/lib/testing/fakeLivePreviewAdapter";
+import type { SnapshotDiffHost } from "@/lib/snapshotDiffHost";
+import {
+  appWithSnapshotDiffHost,
+  fakeSnapshotDiffHost,
+} from "@/lib/testing/snapshotDiffHostFixture";
 import type { AgentTrail } from "@/agentMode/ui/AgentTrailView";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { openTurnDiff } from "@/agentMode/ui/TurnDiffView";
 import React from "react";
 
@@ -64,10 +69,14 @@ const SUBAGENT_MESSAGES: AgentChatMessage[] = [
 
 function renderDetail(
   props: Partial<React.ComponentProps<typeof TaskDetailView>>,
-  files: Record<string, string> = {}
+  files: Record<string, string> = {},
+  obsidianGit: SnapshotDiffHost | null = null
 ) {
   const onBack = jest.fn();
-  const app = { workspace: { getActiveFile: () => null } } as never;
+  const app = appWithSnapshotDiffHost(
+    { workspace: { getActiveFile: () => null } } as never,
+    obsidianGit
+  );
   render(
     <AppContext.Provider value={app}>
       <TooltipProvider>
@@ -171,6 +180,45 @@ describe("TaskDetailView", () => {
     fireEvent.click(screen.getByRole("button", { name: /b\.md/ }));
 
     expect(openTurnDiff).toHaveBeenCalledWith(expect.anything(), change, "call-1");
+  });
+
+  it("opens a subagent's changed file in Obsidian Git on the desktop app (https://github.com/Hu-LiHua/obsidian-copilot/issues/10)", async () => {
+    const obsidianGit = fakeSnapshotDiffHost();
+    jest
+      .mocked(openTurnDiff)
+      .mockImplementationOnce(
+        jest.requireActual<typeof import("@/agentMode/ui/TurnDiffView")>(
+          "@/agentMode/ui/TurnDiffView"
+        ).openTurnDiff
+      );
+    const change = {
+      path: "notes/b.md",
+      status: "modified" as const,
+      before: "b\n",
+      after: "B\n",
+      additions: 1,
+      deletions: 1,
+    };
+    renderDetail(
+      {
+        task: makeTask({ status: "completed" }),
+        messages: [{ ...SUBAGENT_MESSAGES[0], fileChanges: [change] }],
+      },
+      {},
+      obsidianGit
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /b\.md/ }));
+
+    await waitFor(() =>
+      expect(obsidianGit.openSnapshotDiff).toHaveBeenCalledWith({
+        key: "call-1\nnotes/b.md",
+        path: "notes/b.md",
+        before: "b\n",
+        after: "B\n",
+        title: "Diff: b.md (Copilot)",
+      })
+    );
   });
 
   it("shows no Files changed card for a subagent that changed no files", () => {

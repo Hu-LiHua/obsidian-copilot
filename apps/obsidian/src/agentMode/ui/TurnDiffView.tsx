@@ -14,7 +14,7 @@ import { TurnDiffHeader } from "@/agentMode/ui/TurnDiffHeader";
 import { COMMAND_IDS, COMMAND_NAMES, TURN_DIFF_VIEW_TYPE } from "@/constants";
 import { useApp } from "@/context";
 import { findSnapshotDiffHost } from "@/lib/snapshotDiffHost";
-import { logError } from "@/logger";
+import { logError, logWarn } from "@/logger";
 import type { SelectionReport } from "@/selection/selectionStore";
 import { ensureFolderExists } from "@/utils";
 import { isDesktopRuntime } from "@/utils/desktopRuntime";
@@ -350,18 +350,26 @@ export async function openTurnDiff(
   if (isDesktopRuntime() && isMarkdownPath(change.path)) {
     const snapshotDiff = findSnapshotDiffHost(app);
     if (snapshotDiff) {
-      await snapshotDiff.openSnapshotDiff({
-        key,
-        path: change.path,
-        before: change.before ?? "",
-        after: change.after ?? "",
-        title: `Diff: ${basename(change.path)} (Copilot)`,
-      });
-      return;
+      try {
+        await snapshotDiff.openSnapshotDiff({
+          key,
+          path: change.path,
+          before: change.before ?? "",
+          after: change.after ?? "",
+          title: `Diff: ${basename(change.path)} (Copilot)`,
+        });
+        return;
+      } catch (error) {
+        // The interface was there and the tab could not be opened. Copilot's own diff is the
+        // fallback: a click that does nothing would look like the note has no changes.
+        // https://github.com/Hu-LiHua/obsidian-copilot/issues/10
+        logWarn("[TurnDiffView] failed to open the Obsidian Git snapshot diff", error);
+      }
+    } else {
+      // A desktop Markdown diff belongs in Obsidian Git; without it, the user is told why Copilot's own diff opens.
+      // https://github.com/Hu-LiHua/obsidian-copilot/issues/10
+      new Notice("Obsidian Git is not available, so Copilot shows this diff instead.");
     }
-    // A desktop Markdown diff belongs in Obsidian Git; without it, the user is told why Copilot's own diff opens.
-    // https://github.com/Hu-LiHua/obsidian-copilot/issues/10
-    new Notice("Obsidian Git is not available, so Copilot shows this diff instead.");
   }
   const existing = app.workspace
     .getLeavesOfType(TURN_DIFF_VIEW_TYPE)
