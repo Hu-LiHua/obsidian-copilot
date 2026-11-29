@@ -8,6 +8,7 @@ import {
 } from "@/agents/agentMode/testing/fakeAgentBackend";
 import { AskedAgentView, ChatAskedAgentView } from "@/agents/agentMode/ui/AskedAgentView";
 import { formatAgentReply } from "@/agents/agentReply";
+import { openTurnDiff } from "@/agentMode/ui/TurnDiffView";
 import { COCO, LEO } from "@/agents/ui/testing/rosterFixtures";
 import { AppContext } from "@/context";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -28,6 +29,10 @@ jest.mock("@/components/chat-components/ChatSingleMessage", () => ({
 }));
 jest.mock("@/agentMode/ui/AgentMarkdownText", () => ({
   AgentMarkdownText: ({ text }: { text: string }) => <div>{text}</div>,
+}));
+
+jest.mock("@/agentMode/ui/TurnDiffView", () => ({
+  openTurnDiff: jest.fn(() => Promise.resolve()),
 }));
 
 // The real trail renders here, so the view's reply row shows the Live Preview toggle the way the view shows it.
@@ -384,6 +389,26 @@ describe("AskedAgentView", () => {
 
       expect(screen.getByText("Files changed (2)")).toBeTruthy();
       expect(screen.getByText("Figma.md")).toBeTruthy();
+    });
+
+    it("opens a changed Markdown file's diff from the asked teammate's reply (https://github.com/Hu-LiHua/obsidian-copilot/issues/10)", async () => {
+      await turn(job("Add the Figma contact."), "Done.");
+      const reply = leo.store.getDisplayMessages().at(-1)!;
+      const change = {
+        path: "Finance/Figma.md",
+        status: "modified" as const,
+        before: "",
+        after: "Checked: yes\n",
+        additions: 1,
+        deletions: 0,
+      };
+      leo.store.setFileChanges(reply.id, [change]);
+      renderView({ status: "finished" });
+      jest.mocked(openTurnDiff).mockClear();
+
+      fireEvent.click(screen.getByRole("button", { name: "Finance/Figma.md" }));
+
+      expect(openTurnDiff).toHaveBeenCalledWith(APP, change, reply.id);
     });
 
     it(`shows no banner once the run finished (${ISSUE})`, async () => {

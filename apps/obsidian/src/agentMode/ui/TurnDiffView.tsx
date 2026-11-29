@@ -6,16 +6,18 @@ import {
   type ChangeStep,
 } from "@/agentMode/ui/renderedDiff/ChangeScroller";
 import { markedSelectionText } from "@/agentMode/ui/renderedDiff/markedSelection";
-import type { DiffRun } from "@/agentMode/ui/renderedDiff/mergeMarkdown";
+import { type DiffRun, isMarkdownPath } from "@/agentMode/ui/renderedDiff/mergeMarkdown";
 import { RenderedDiff } from "@/agentMode/ui/renderedDiff/RenderedDiff";
 import { revokeRun } from "@/agentMode/ui/renderedDiff/revokeRun";
 import { openChangedNote } from "@/agentMode/ui/openChangedNote";
 import { TurnDiffHeader } from "@/agentMode/ui/TurnDiffHeader";
 import { COMMAND_IDS, COMMAND_NAMES, TURN_DIFF_VIEW_TYPE } from "@/constants";
 import { useApp } from "@/context";
+import { findSnapshotDiffHost } from "@/lib/snapshotDiffHost";
 import { logError } from "@/logger";
 import type { SelectionReport } from "@/selection/selectionStore";
 import { ensureFolderExists } from "@/utils";
+import { isDesktopRuntime } from "@/utils/desktopRuntime";
 import { parentDir } from "@/utils/pathUtils";
 import { trashFile } from "@/utils/vaultAdapterUtils";
 import { mountPluginViewRoot, type PluginViewRootHandle } from "@/utils/react/mountPluginViewRoot";
@@ -345,6 +347,22 @@ export async function openTurnDiff(
   turnId: string
 ): Promise<void> {
   const key = turnDiffKey(turnId, change.path);
+  if (isDesktopRuntime() && isMarkdownPath(change.path)) {
+    const snapshotDiff = findSnapshotDiffHost(app);
+    if (snapshotDiff) {
+      await snapshotDiff.openSnapshotDiff({
+        key,
+        path: change.path,
+        before: change.before ?? "",
+        after: change.after ?? "",
+        title: `Diff: ${basename(change.path)} (Copilot)`,
+      });
+      return;
+    }
+    // A desktop Markdown diff belongs in Obsidian Git; without it, the user is told why Copilot's own diff opens.
+    // https://github.com/Hu-LiHua/obsidian-copilot/issues/10
+    new Notice("Obsidian Git is not available, so Copilot shows this diff instead.");
+  }
   const existing = app.workspace
     .getLeavesOfType(TURN_DIFF_VIEW_TYPE)
     .find((leaf) => leaf.view instanceof TurnDiffView && leaf.view.getDiffKey() === key);
