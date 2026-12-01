@@ -1,4 +1,4 @@
-import { EditorState } from "@codemirror/state";
+import { EditorState, Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { Component, Notice, type App } from "obsidian";
 import type {
@@ -97,7 +97,7 @@ function restoreFocus(container: HTMLElement, previous: Element | null): void {
   if (!active || active === previous || !container.contains(active)) return;
   const candidate = previous as HTMLElement | null;
   if (candidate && typeof candidate.focus === "function") {
-    candidate.focus();
+    candidate.focus({ preventScroll: true });
     return;
   }
   (active as HTMLElement).blur();
@@ -157,7 +157,15 @@ function mountLivePreview(app: App, options: LivePreviewMountOptions): LivePrevi
   const ReadOnlyEditor = class extends EditorClass {
     buildLocalExtensions(): unknown[] {
       const base = super.buildLocalExtensions?.() ?? [];
-      return [...base, EditorState.readOnly.of(true), EditorView.editable.of(false)];
+      // The preview lives inside the chat transcript with no inner scrollbar, so CodeMirror must
+      // never scroll ancestor containers into view when setting text or measuring asynchronously.
+      // https://github.com/Hu-LiHua/obsidian-copilot/issues/13
+      return [
+        Prec.highest(EditorView.scrollHandler.of(() => true)),
+        ...base,
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+      ];
     }
     updateBottomPadding(): void {}
   };

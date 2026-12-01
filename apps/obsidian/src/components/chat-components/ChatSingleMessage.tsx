@@ -35,7 +35,7 @@ import { AgentReasoningBlock } from "@/components/chat-components/AgentReasoning
 import { ClampedContent } from "@/components/ui/clamped-content";
 import { USER_SENDER } from "@/constants";
 import { useMessageDrag } from "@/hooks/useMessageDrag";
-import { useLivePreviewScope } from "@/lib/livePreviewScope";
+import { useLivePreviewScope, useLivePreviewSwapSlot } from "@/lib/livePreviewScope";
 import { LivePreviewText } from "@/lib/livePreviewText";
 import { cn } from "@/lib/utils";
 import { parseToolCallMarkers } from "@/LLMProviders/chainRunner/utils/toolCallParser";
@@ -356,6 +356,7 @@ const ChatSingleMessage: React.FC<ChatSingleMessageProps> = ({
 
   const settings = useSettingsValue();
   const scope = useLivePreviewScope();
+  const swapSlotRef = useLivePreviewSwapSlot();
   // A reply the user typed stays in Reading View, and a reply with no host to mount the editor stays there too.
   // https://github.com/Hu-LiHua/obsidian-copilot/issues/5
   const livePreview =
@@ -960,7 +961,10 @@ const ChatSingleMessage: React.FC<ChatSingleMessageProps> = ({
             />
           )}
 
-          <div className="message-content tw-break-words !tw-leading-[1.6]">
+          <div
+            ref={message.sender === USER_SENDER ? undefined : swapSlotRef}
+            className="message-content tw-break-words !tw-leading-[1.6]"
+          >
             {message.sender === USER_SENDER ? (
               <ClampedContent collapsedClassName={COLLAPSED_USER_MESSAGE_CLASS_NAME}>
                 {renderMessageContent()}

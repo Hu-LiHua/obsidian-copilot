@@ -24,7 +24,10 @@ export function LivePreviewText({
   const handleRef = React.useRef<LivePreviewHandle | null>(null);
   const report = onError ?? scope?.reportError;
 
-  React.useEffect(() => {
+  // Mounting in a layout effect lands the editor with the commit, before paint, so the swap is one
+  // layout the scope's scroll correction can anchor instead of a flash the scroller compensates.
+  // https://github.com/Hu-LiHua/obsidian-copilot/issues/13
+  React.useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container || !adapter) return;
     let handle: LivePreviewHandle | null = null;

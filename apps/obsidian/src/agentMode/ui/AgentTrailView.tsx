@@ -51,7 +51,7 @@ interface AgentTrailProps {
   onOpenFileChange?: (change: TurnFileChange) => void;
   onContinue?: () => void;
   livePreview?: boolean;
-  onToggleLivePreview?: () => void;
+  onToggleLivePreview?: (event?: React.MouseEvent) => void;
 }
 
 const noopOpenFileChange = () => {};
@@ -109,17 +109,20 @@ export const AgentTrail: React.FC<AgentTrailProps> = ({
   // https://github.com/Hu-LiHua/obsidian-copilot/issues/6
   const outer = useLivePreviewScope();
   const livePreview = outer?.livePreview ?? livePreviewProp ?? ownLivePreview;
-  const onToggleLivePreview = React.useCallback(() => {
-    if (outer) {
-      outer.toggle();
-      return;
-    }
-    if (onToggleLivePreviewProp) {
-      onToggleLivePreviewProp();
-      return;
-    }
-    setOwnLivePreview((shown) => !shown);
-  }, [outer, onToggleLivePreviewProp]);
+  const onToggleLivePreview = React.useCallback(
+    (event?: React.MouseEvent) => {
+      if (outer) {
+        outer.toggle(event);
+        return;
+      }
+      if (onToggleLivePreviewProp) {
+        onToggleLivePreviewProp(event);
+        return;
+      }
+      setOwnLivePreview((shown) => !shown);
+    },
+    [outer, onToggleLivePreviewProp]
+  );
   const onPreviewError = React.useCallback(
     (error: unknown) => {
       if (outer) {

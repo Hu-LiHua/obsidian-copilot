@@ -1,7 +1,8 @@
-export function getScrollableParent(el: HTMLElement): HTMLElement | null {
+export function getScrollableParent(el: Element): HTMLElement | null {
+  const view = el.ownerDocument.defaultView;
   let node: HTMLElement | null = el.parentElement;
   while (node) {
-    const overflowY = getComputedStyle(node).overflowY;
+    const overflowY = (view?.getComputedStyle(node) ?? getComputedStyle(node)).overflowY;
     if (overflowY === "auto" || overflowY === "scroll") return node;
     node = node.parentElement;
   }

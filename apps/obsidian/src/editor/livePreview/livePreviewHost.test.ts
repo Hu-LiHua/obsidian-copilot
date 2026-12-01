@@ -1,6 +1,8 @@
 import { createLivePreviewAdapter } from "@/editor/livePreview/livePreviewHost";
 import { logWarn } from "@/logger";
-import { Notice, Platform } from "obsidian";
+import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { Component, Notice, Platform } from "obsidian";
 import type { App } from "obsidian";
 
 jest.mock("@/logger", () => ({
@@ -52,6 +54,119 @@ describe("livePreviewHost", () => {
 
       expect(onError).toHaveBeenCalledTimes(2);
       expect(Notice).toHaveBeenCalledTimes(1);
+    });
+
+    it("blocks CodeMirror scrollIntoView from scrolling ancestor containers and restores stolen focus with preventScroll (https://github.com/Hu-LiHua/obsidian-copilot/issues/13)", () => {
+      const prevResizeObserver = window.ResizeObserver;
+      window.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+      const prevAddChild = (Component.prototype as { addChild?: unknown }).addChild;
+      (Component.prototype as { addChild: (child: Component) => Component }).addChild = (child) => {
+        child.load?.();
+        return child;
+      };
+
+      const scroller = document.createElement("div");
+      const overflowY = "auto";
+      scroller.style.overflowY = overflowY;
+      const container = document.createElement("div");
+      const previousButton = document.createElement("button");
+      scroller.appendChild(container);
+      scroller.appendChild(previousButton);
+      document.body.appendChild(scroller);
+
+      const previousFocusSpy = jest.spyOn(previousButton, "focus");
+      previousButton.focus();
+
+      let capturedCm: EditorView | null = null;
+      let stealFocusOnSet = true;
+
+      class FakeMarkdownEditor {
+        cm: EditorView;
+        editor = {};
+        constructor(_app: App, containerEl: HTMLElement) {
+          this.cm = new EditorView({
+            state: EditorState.create({
+              doc: "",
+              extensions: this.buildLocalExtensions() as Extension[],
+            }),
+            parent: containerEl,
+          });
+          capturedCm = this.cm;
+        }
+        buildLocalExtensions(): unknown[] {
+          return [];
+        }
+        set(text: string): void {
+          this.cm.dispatch({
+            changes: { from: 0, to: this.cm.state.doc.length, insert: text },
+            selection: EditorSelection.cursor(0),
+            scrollIntoView: true,
+          });
+          if (stealFocusOnSet) {
+            this.cm.contentDOM.tabIndex = 0;
+            this.cm.contentDOM.focus();
+          }
+        }
+        load(): void {}
+        unload(): void {
+          this.cm.destroy();
+        }
+      }
+
+      class ProbeSubclass extends FakeMarkdownEditor {}
+
+      const app = {
+        embedRegistry: {
+          embedByExtension: {
+            md: () => ({
+              load: () => undefined,
+              unload: () => undefined,
+              editable: false,
+              showEditor: () => undefined,
+              editMode: new ProbeSubclass({} as App, document.createElement("div")),
+            }),
+          },
+        },
+      } as unknown as App;
+
+      try {
+        const adapter = createLivePreviewAdapter(app);
+        stealFocusOnSet = true;
+        const handle = adapter?.mount({
+          container,
+          text: "line 1\nline 2",
+          sourcePath: "note.md",
+        });
+
+        expect(handle).not.toBeNull();
+        expect(capturedCm).not.toBeNull();
+        const handlers = capturedCm!.state.facet(EditorView.scrollHandler);
+        expect(handlers.length).toBeGreaterThan(0);
+        expect(
+          handlers[0](capturedCm!, EditorSelection.cursor(0), {
+            x: "nearest",
+            y: "nearest",
+            xMargin: 0,
+            yMargin: 0,
+          })
+        ).toBe(true);
+        expect(previousFocusSpy).toHaveBeenCalledWith({ preventScroll: true });
+        expect(document.activeElement).toBe(previousButton);
+
+        handle?.destroy();
+      } finally {
+        scroller.remove();
+        window.ResizeObserver = prevResizeObserver;
+        if (prevAddChild === undefined) {
+          delete (Component.prototype as { addChild?: unknown }).addChild;
+        } else {
+          (Component.prototype as { addChild?: unknown }).addChild = prevAddChild;
+        }
+      }
     });
   });
 });

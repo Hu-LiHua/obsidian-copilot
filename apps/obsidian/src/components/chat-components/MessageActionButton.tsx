@@ -6,7 +6,7 @@ import React from "react";
 interface MessageActionButtonProps {
   label: string;
   icon: LucideIcon;
-  onClick?: () => void;
+  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
 export const MessageActionButton: React.FC<MessageActionButtonProps> = ({
