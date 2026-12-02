@@ -18,6 +18,12 @@ import type { SelectedTextContext } from "@/types/message";
 const NOTE_TEXT = "Alpha beta gamma";
 const BETA = { anchor: 6, head: 10 };
 
+const DIFF_VIEW_TYPE = "rendered-diff-view";
+const BEFORE_TEXT = "Before revision";
+const AFTER_TEXT = "After revision";
+const BEFORE_CHANGE = { anchor: 0, head: 6 };
+const AFTER_CHANGE = { anchor: 0, head: 5 };
+
 const NOTE_SELECTION_CONTEXT: SelectedTextContext = {
   id: "selection-1",
   content: "beta",
@@ -28,9 +34,22 @@ const NOTE_SELECTION_CONTEXT: SelectedTextContext = {
   endLine: 1,
 };
 
+const DIFF_SELECTION_CONTEXT: SelectedTextContext = {
+  ...NOTE_SELECTION_CONTEXT,
+  id: "selection-2",
+  content: "After",
+  diffRevision: "after",
+};
+
 describe("chatSelectionHighlightController", () => {
   const editors: EditorView[] = [];
+  const viewContainers: HTMLElement[] = [];
   let activeNote: MarkdownView | null;
+  let chatLeaves: WorkspaceLeaf[];
+  let workspace: {
+    getActiveViewOfType: () => unknown;
+    getLeavesOfType: (type: string) => WorkspaceLeaf[];
+  };
   let controller: ChatSelectionHighlightController;
 
   function openNote(selection?: { anchor: number; head: number }): {
@@ -55,8 +74,57 @@ describe("chatSelectionHighlightController", () => {
     controller.handleActiveLeafChange(leaf);
   }
 
+  function openDiffPanes(): {
+    leaf: WorkspaceLeaf;
+    before: EditorView;
+    after: EditorView;
+    containerEl: HTMLElement;
+  } {
+    const containerEl = document.createElement("div");
+    document.body.appendChild(containerEl);
+    viewContainers.push(containerEl);
+
+    const before = new EditorView({
+      state: EditorState.create({ doc: BEFORE_TEXT, selection: BEFORE_CHANGE }),
+      parent: containerEl,
+    });
+    const after = new EditorView({
+      state: EditorState.create({ doc: AFTER_TEXT, selection: AFTER_CHANGE }),
+      parent: containerEl,
+    });
+    editors.push(before, after);
+
+    const leaf = {
+      view: { containerEl },
+      getViewState: () => ({ type: DIFF_VIEW_TYPE }),
+    } as unknown as WorkspaceLeaf;
+    return { leaf, before, after, containerEl };
+  }
+
   function leafOfType(type: string): WorkspaceLeaf {
     return { view: {}, getViewState: () => ({ type }) } as unknown as WorkspaceLeaf;
+  }
+
+  function openChatLeaf(type: string): { leaf: WorkspaceLeaf; containerEl: HTMLElement } {
+    const containerEl = document.createElement("div");
+    document.body.appendChild(containerEl);
+    viewContainers.push(containerEl);
+
+    const leaf = {
+      view: { containerEl },
+      getViewState: () => ({ type }),
+    } as unknown as WorkspaceLeaf;
+    chatLeaves.push(leaf);
+    return { leaf, containerEl };
+  }
+
+  function openChatEditor(containerEl: HTMLElement): EditorView {
+    const editor = new EditorView({
+      state: EditorState.create({ doc: "Reply text", selection: { anchor: 0, head: 5 } }),
+      parent: containerEl,
+    });
+    editors.push(editor);
+    return editor;
   }
 
   function highlightedText(editor: EditorView): string | null {
@@ -67,18 +135,96 @@ describe("chatSelectionHighlightController", () => {
 
   beforeEach(() => {
     activeNote = null;
+    chatLeaves = [];
+    workspace = {
+      getActiveViewOfType: () => activeNote,
+      getLeavesOfType: (type) => chatLeaves.filter((leaf) => leaf.getViewState().type === type),
+    };
     const plugin = {
-      app: { workspace: { getActiveViewOfType: () => activeNote } },
+      app: { workspace },
     } as unknown as CopilotPlugin;
     controller = new ChatSelectionHighlightController(plugin);
   });
 
   afterEach(() => {
+    controller.cleanup();
     editors.splice(0).forEach((editor) => editor.destroy());
+    viewContainers.splice(0).forEach((container) => container.remove());
   });
 
   describe("ChatSelectionHighlightController", () => {
     describe("handleActiveLeafChange()", () => {
+      it("keeps the After pane's selected text highlighted when focus moves from the diff view to Quick Chat (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        controller.initialize();
+        diff.after.focus();
+        focus(diff.leaf);
+
+        focus(leafOfType(CHAT_VIEWTYPE));
+
+        expect(highlightedText(diff.after)).toBe("After");
+        expect(highlightedText(diff.before)).toBeNull();
+      });
+
+      it("keeps the Before pane's selected text highlighted when focus moves from the diff view to Copilot Chat (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        controller.initialize();
+        diff.before.focus();
+        focus(diff.leaf);
+
+        focus(leafOfType(CHAT_AGENT_VIEWTYPE));
+
+        expect(highlightedText(diff.before)).toBe("Before");
+        expect(highlightedText(diff.after)).toBeNull();
+      });
+
+      it("moves the highlight to the opposite diff pane when the user selects there before clicking the chat (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        controller.initialize();
+        diff.before.focus();
+        focus(diff.leaf);
+
+        diff.after.focus();
+        focus(leafOfType(CHAT_AGENT_VIEWTYPE));
+
+        expect(highlightedText(diff.after)).toBe("After");
+        expect(highlightedText(diff.before)).toBeNull();
+      });
+
+      it("highlights the diff pane that was focused when the plugin loaded (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        diff.after.focus();
+        controller.initialize();
+
+        focus(leafOfType(CHAT_VIEWTYPE));
+
+        expect(highlightedText(diff.after)).toBe("After");
+      });
+
+      it("removes the diff pane highlight when focus moves from the chat to a view that is not a chat (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        controller.initialize();
+        diff.after.focus();
+        focus(diff.leaf);
+        focus(leafOfType(CHAT_VIEWTYPE));
+
+        focus(leafOfType("file-explorer"));
+
+        expect(highlightedText(diff.after)).toBeNull();
+      });
+
+      it("does not highlight a reply editor when focus moves between chat views (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const chat = openChatLeaf(CHAT_AGENT_VIEWTYPE);
+        const chatEditor = openChatEditor(chat.containerEl);
+        controller.initialize();
+        chatEditor.focus();
+
+        focus(chat.leaf);
+        focus(leafOfType(CHAT_VIEWTYPE));
+
+        expect(highlightedText(chatEditor)).toBeNull();
+      });
+
       it("keeps the note's selected text highlighted when focus moves from the note to the chat view", () => {
         const note = openNote(BETA);
         focus(note.leaf);
@@ -138,6 +284,29 @@ describe("chatSelectionHighlightController", () => {
     });
 
     describe("persistFromPointerDown()", () => {
+      it("highlights the focused diff pane when the chat input is pressed (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        controller.initialize();
+        diff.before.focus();
+
+        controller.persistFromPointerDown();
+
+        expect(highlightedText(diff.before)).toBe("Before");
+      });
+
+      it("prefers the focused diff pane over the active note when the chat input is pressed (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        const note = openNote(BETA);
+        controller.initialize();
+        activeNote = note.leaf.view as MarkdownView;
+        diff.before.focus();
+
+        controller.persistFromPointerDown();
+
+        expect(highlightedText(diff.before)).toBe("Before");
+        expect(highlightedText(note.editor)).toBeNull();
+      });
+
       it("highlights the active note's selected text", () => {
         const note = openNote(BETA);
         activeNote = note.leaf.view as MarkdownView;
@@ -159,6 +328,30 @@ describe("chatSelectionHighlightController", () => {
     });
 
     describe("clearIfNoNoteContexts()", () => {
+      it("keeps the diff pane highlight while the diff excerpt is attached to the chat (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        controller.initialize();
+        diff.after.focus();
+        focus(diff.leaf);
+        focus(leafOfType(CHAT_AGENT_VIEWTYPE));
+
+        controller.clearIfNoNoteContexts([DIFF_SELECTION_CONTEXT]);
+
+        expect(highlightedText(diff.after)).toBe("After");
+      });
+
+      it("removes the diff pane highlight when the last diff excerpt is dismissed (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        controller.initialize();
+        diff.after.focus();
+        focus(diff.leaf);
+        focus(leafOfType(CHAT_AGENT_VIEWTYPE));
+
+        controller.clearIfNoNoteContexts([]);
+
+        expect(highlightedText(diff.after)).toBeNull();
+      });
+
       it("keeps the highlight while a note selection is attached to the chat", () => {
         const note = openNote(BETA);
         focus(note.leaf);
@@ -181,6 +374,18 @@ describe("chatSelectionHighlightController", () => {
     });
 
     describe("cleanup()", () => {
+      it("removes the diff pane highlight without errors (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openDiffPanes();
+        controller.initialize();
+        diff.after.focus();
+        focus(diff.leaf);
+        focus(leafOfType(CHAT_VIEWTYPE));
+
+        expect(() => controller.cleanup()).not.toThrow();
+
+        expect(highlightedText(diff.after)).toBeNull();
+      });
+
       it("removes the highlight", () => {
         const note = openNote(BETA);
         focus(note.leaf);
