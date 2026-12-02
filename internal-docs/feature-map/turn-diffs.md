@@ -14,7 +14,7 @@ The file changes an agent made in each turn, and Revoke.
 - diff-revoke-blocked: Revoke is blocked when that text changed after the turn ("This text changed in the note after the turn."); Revoke all is blocked when anything in the note changed ("This note changed after the turn.").
 - diff-open-note: `Open note` opens the changed note itself.
 - diff-summary-open-note: choose a file's name in the list to open the note itself, skipping the diff; a deleted file's name is plain text.
-- diff-selection: text selected in the Copilot diff tab is added to the [chat input](chat-input.md) as a `Selection` badge; text selected in either pane of a Rendered Diff View tab is added as a `Before L...` or `After L...` badge with the real note's name and lines.
+- diff-selection: text selected in the Copilot diff tab is added to the [chat input](chat-input.md) as a `Selection` badge; text selected in either pane of a Rendered Diff View tab is added as a `Before L...` or `After L...` badge with the real note's name and lines, and stays highlighted in that pane while the chat has focus.
 
 ## How to get to it
 
@@ -32,7 +32,7 @@ The file changes an agent made in each turn, and Revoke.
 - Revoke all: choose `Revoke all`. The note is back as it was before the turn and the diff shows `+0 −0`.
 - Open note: choose `Open note`. The note itself shows.
 - Note from the list: choose the edited note's name in the reply's list. The note itself shows, with no diff tab opened.
-- Selection: select a line in the Copilot diff. A `Selection` badge with that text shows in the chat input. Select a line in the old or new pane of the Rendered Diff tab instead: a `Before L...` or `After L...` badge shows, named after the note, and selecting in the other pane moves the badge.
+- Selection: select a line in the Copilot diff. A `Selection` badge with that text shows in the chat input. Select a line in the old or new pane of the Rendered Diff tab instead: a `Before L...` or `After L...` badge shows, named after the note, and selecting in the other pane moves the badge. Click the chat input: the line stays highlighted in the pane; select in the other pane and the highlight moves there.
 
 ## Gotchas
 
