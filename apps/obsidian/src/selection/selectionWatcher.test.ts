@@ -27,6 +27,7 @@ const ISSUE_597 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/
 const ISSUE_794 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/794";
 const ISSUE_7 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/7";
 const ISSUE_11 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/11";
+const ISSUE_17 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/17";
 
 const research = { path: "Research.md", basename: "Research" };
 
@@ -36,13 +37,17 @@ function openNoteEditor(
   file: { path: string; basename: string }
 ): EditorView {
   let cm: EditorView;
+  const positionAt = (offset: number) => {
+    const line = cm.state.doc.lineAt(offset);
+    return { line: line.number - 1, ch: offset - line.from };
+  };
   const info = {
     file,
     editor: {
       listSelections: () => [
         {
-          anchor: { line: 0, ch: cm.state.selection.main.anchor },
-          head: { line: 0, ch: cm.state.selection.main.head },
+          anchor: positionAt(cm.state.selection.main.anchor),
+          head: positionAt(cm.state.selection.main.head),
         },
       ],
       getSelection: () =>
@@ -55,6 +60,15 @@ function openNoteEditor(
     extensions: [extension, (editorInfoField as unknown as StateField<unknown>).init(() => info)],
   });
   return cm;
+}
+
+function obsidianGitResolver(
+  carriers: Record<string, { notePath: string; revision?: "before" | "after" }>
+) {
+  return {
+    resolveDiffCarrier: jest.fn((path: string) => carriers[path] ?? null),
+    isDiffCarrier: jest.fn((path: string) => path in carriers),
+  };
 }
 
 function readingNote(
@@ -153,6 +167,54 @@ describe("selectionWatcher", () => {
         context: null,
       });
     });
+
+    it(`reports a diff pane passage under the real note path, revision, and pane lines (${ISSUE_17})`, () => {
+      const carrier = { path: "assets/temp/after.md", basename: "after" };
+      const report = editorSelectionReport(
+        {
+          file: carrier,
+          editor: {
+            listSelections: () => [{ anchor: { line: 2, ch: 0 }, head: { line: 1, ch: 4 } }],
+            getSelection: () => "**new words**",
+          },
+        } as unknown as MarkdownFileInfo,
+        { notePath: "Projects/Research.md", revision: "after" }
+      );
+
+      expect(report).toMatchObject({
+        location: "diff:after:Projects/Research.md",
+        key: "diff:after:Projects/Research.md:1:4:2:0",
+        context: {
+          content: "**new words**",
+          sourceType: "note",
+          noteTitle: "Research",
+          notePath: "Projects/Research.md",
+          startLine: 2,
+          endLine: 3,
+          diffRevision: "after",
+        },
+      });
+    });
+
+    it(`keeps a diff pane without a revision apart from the live note without inventing a revision (${ISSUE_17})`, () => {
+      const report = editorSelectionReport(
+        {
+          file: { path: "assets/temp/carrier.md", basename: "carrier" },
+          editor: {
+            listSelections: () => [{ anchor: { line: 0, ch: 0 }, head: { line: 0, ch: 5 } }],
+            getSelection: () => "words",
+          },
+        } as unknown as MarkdownFileInfo,
+        { notePath: "Projects/Research.md" }
+      );
+
+      expect(report).toMatchObject({
+        location: "diff:Projects/Research.md",
+        key: "diff:Projects/Research.md:0:0:0:5",
+        context: { noteTitle: "Research", notePath: "Projects/Research.md" },
+      });
+      expect(report?.context).not.toHaveProperty("diffRevision");
+    });
   });
 
   describe("readingSelectionReport()", () => {
@@ -184,7 +246,13 @@ describe("selectionWatcher", () => {
         plugins: {
           getPlugin: (id: string) =>
             id === "obsidian-git"
-              ? { isDiffCarrier: (target: string) => target === carrierPath }
+              ? {
+                  isDiffCarrier: (target: string) => target === carrierPath,
+                  resolveDiffCarrier: () => ({
+                    notePath: "Research.md",
+                    revision: "before" as const,
+                  }),
+                }
               : null,
         },
       });
@@ -257,6 +325,170 @@ describe("selectionWatcher", () => {
       jest.advanceTimersByTime(500);
       expect(getSelectedTextContexts()).toEqual([]);
       cm.destroy();
+      unload();
+    });
+
+    it(`attaches a live Before excerpt with the real note path, revision, and pane lines (${ISSUE_17})`, () => {
+      const beforePath = "assets/temp/before.md";
+      const obsidianGit = obsidianGitResolver({
+        [beforePath]: { notePath: "Projects/Research.md", revision: "before" },
+      });
+      const { plugin, extension, unload } = fakePlugin({
+        workspace: { on: jest.fn() },
+        plugins: { getPlugin: (id: string) => (id === "obsidian-git" ? obsidianGit : null) },
+      } as unknown as App);
+      watchSelections(plugin);
+      const before = openNoteEditor(extension(), "Intro\n**old words** here\nlast", {
+        path: beforePath,
+        basename: "before",
+      });
+
+      before.focus();
+      before.dispatch({ selection: { anchor: 0, head: 24 } });
+      jest.advanceTimersByTime(500);
+
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({
+          content: "Intro\n**old words** here",
+          sourceType: "note",
+          noteTitle: "Research",
+          notePath: "Projects/Research.md",
+          startLine: 1,
+          endLine: 2,
+          diffRevision: "before",
+        }),
+      ]);
+      before.destroy();
+      unload();
+    });
+
+    it(`moves the live excerpt to the opposite pane but ignores an empty click there (${ISSUE_17})`, () => {
+      const beforePath = "assets/temp/before.md";
+      const afterPath = "assets/temp/after.md";
+      const obsidianGit = obsidianGitResolver({
+        [beforePath]: { notePath: "Projects/Research.md", revision: "before" },
+        [afterPath]: { notePath: "Projects/Research.md", revision: "after" },
+      });
+      const { plugin, extension, unload } = fakePlugin({
+        workspace: { on: jest.fn() },
+        plugins: { getPlugin: (id: string) => (id === "obsidian-git" ? obsidianGit : null) },
+      } as unknown as App);
+      watchSelections(plugin);
+      const before = openNoteEditor(extension(), "Old passage", {
+        path: beforePath,
+        basename: "before",
+      });
+      const after = openNoteEditor(extension(), "New passage", {
+        path: afterPath,
+        basename: "after",
+      });
+
+      before.focus();
+      before.dispatch({ selection: { anchor: 0, head: 3 } });
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ content: "Old", diffRevision: "before" }),
+      ]);
+
+      after.focus();
+      after.dispatch({ selection: { anchor: 3 } });
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ content: "Old", diffRevision: "before" }),
+      ]);
+
+      after.dispatch({ selection: { anchor: 0, head: 3 } });
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ content: "New", diffRevision: "after" }),
+      ]);
+
+      after.destroy();
+      before.destroy();
+      unload();
+    });
+
+    it(`clears the live excerpt on an empty click in the pane that made it (${ISSUE_17})`, () => {
+      const beforePath = "assets/temp/before.md";
+      const obsidianGit = obsidianGitResolver({
+        [beforePath]: { notePath: "Projects/Research.md", revision: "before" },
+      });
+      const { plugin, extension, unload } = fakePlugin({
+        workspace: { on: jest.fn() },
+        plugins: { getPlugin: (id: string) => (id === "obsidian-git" ? obsidianGit : null) },
+      } as unknown as App);
+      watchSelections(plugin);
+      const before = openNoteEditor(extension(), "Old passage", {
+        path: beforePath,
+        basename: "before",
+      });
+
+      before.focus();
+      before.dispatch({ selection: { anchor: 0, head: 3 } });
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toHaveLength(1);
+
+      before.dispatch({ selection: { anchor: 3 } });
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toEqual([]);
+      before.destroy();
+      unload();
+    });
+
+    it(`names a deleted note's carrier selection from its real vault path (${ISSUE_17})`, () => {
+      const beforePath = "assets/temp/before.md";
+      const obsidianGit = obsidianGitResolver({
+        [beforePath]: { notePath: "Archive/Deleted draft.md", revision: "before" },
+      });
+      const { plugin, extension, unload } = fakePlugin({
+        workspace: { on: jest.fn() },
+        plugins: { getPlugin: (id: string) => (id === "obsidian-git" ? obsidianGit : null) },
+      } as unknown as App);
+      watchSelections(plugin);
+      const before = openNoteEditor(extension(), "Removed passage", {
+        path: beforePath,
+        basename: "before",
+      });
+
+      before.focus();
+      before.dispatch({ selection: { anchor: 0, head: 7 } });
+      jest.advanceTimersByTime(500);
+
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({
+          content: "Removed",
+          noteTitle: "Deleted draft",
+          notePath: "Archive/Deleted draft.md",
+          diffRevision: "before",
+        }),
+      ]);
+      before.destroy();
+      unload();
+    });
+
+    it(`omits the revision when the carrier cannot say which side it is (${ISSUE_17})`, () => {
+      const carrierPath = "assets/temp/carrier.md";
+      const obsidianGit = obsidianGitResolver({
+        [carrierPath]: { notePath: "Projects/Research.md" },
+      });
+      const { plugin, extension, unload } = fakePlugin({
+        workspace: { on: jest.fn() },
+        plugins: { getPlugin: (id: string) => (id === "obsidian-git" ? obsidianGit : null) },
+      } as unknown as App);
+      watchSelections(plugin);
+      const carrier = openNoteEditor(extension(), "Some passage", {
+        path: carrierPath,
+        basename: "carrier",
+      });
+
+      carrier.focus();
+      carrier.dispatch({ selection: { anchor: 0, head: 4 } });
+      jest.advanceTimersByTime(500);
+
+      const [context] = getSelectedTextContexts();
+      expect(context).toMatchObject({ content: "Some", notePath: "Projects/Research.md" });
+      expect(context).not.toHaveProperty("diffRevision");
+      carrier.destroy();
       unload();
     });
 

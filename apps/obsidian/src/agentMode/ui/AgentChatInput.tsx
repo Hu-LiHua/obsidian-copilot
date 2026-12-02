@@ -21,6 +21,7 @@ import { ACTIVE_NOTE_MENTION, ACTIVE_WEB_TAB_MARKER, EVENT_NAMES } from "@/const
 import { EventTargetContext } from "@/context";
 import { mentionedAgentNames } from "@/agents/agentMentionPrompt";
 import { useMentionableAgents } from "@/agents/ui/chatAgents";
+import { getActiveNoteForChat } from "@/lib/diffCarrier";
 import { logError, logWarn } from "@/logger";
 import { buildWebTabsWithActiveSnapshot } from "@/services/webViewerService/activeWebTabSnapshot";
 import {
@@ -232,7 +233,7 @@ export const AgentChatInput = memo(function AgentChatInput({
       );
       // A fixed copy of the active note would duplicate its Active Note badge and outlive that
       // badge's removal. https://github.com/Brevilabs/obsidian-copilot-private/issues/670
-      const activePath = app.workspace.getActiveFile()?.path;
+      const activePath = getActiveNoteForChat(app)?.path;
       const restoredNotes = restored.context?.notes ?? [];
       if (restoredNotes.some((note) => note.path === activePath)) setIncludeActiveNote(true);
       const notes = restoredNotes.filter((note) => note.path !== activePath);
@@ -327,7 +328,7 @@ export const AgentChatInput = memo(function AgentChatInput({
         return;
       const rawInput = inputMessage;
 
-      const activeFile = app.workspace.getActiveFile();
+      const activeFile = getActiveNoteForChat(app);
 
       const candidateNotes: TFile[] = [];
       // An active note mentioned in the text is sent as context even when its badge is off.

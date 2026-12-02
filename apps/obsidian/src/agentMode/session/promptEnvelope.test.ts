@@ -190,6 +190,54 @@ describe("promptEnvelope", () => {
       expect(text).not.toContain("direct instruction");
     });
 
+    it(`tags each diff excerpt with its before or after revision and leaves live-note excerpts untagged (${"https://github.com/Hu-LiHua/obsidian-copilot/issues/17"})`, () => {
+      const blocks = buildPromptBlocks("explain", {
+        notes: [],
+        urls: [],
+        selectedTextContexts: [
+          {
+            id: "s1",
+            sourceType: "note",
+            notePath: "projects/copilot.md",
+            noteTitle: "copilot",
+            startLine: 12,
+            endLine: 18,
+            content: "**Before** a < b",
+            diffRevision: "before",
+          },
+          {
+            id: "s2",
+            sourceType: "note",
+            notePath: "projects/copilot.md",
+            noteTitle: "copilot",
+            startLine: 12,
+            endLine: 18,
+            content: "*After* a < b",
+            diffRevision: "after",
+          },
+          {
+            id: "s3",
+            sourceType: "note",
+            notePath: "projects/copilot.md",
+            noteTitle: "copilot",
+            startLine: 20,
+            endLine: 21,
+            content: "Live note",
+          },
+        ],
+      });
+      const text = (blocks[0] as { type: "text"; text: string }).text;
+      expect(text).toContain(
+        '<excerpt id="1" path="projects/copilot.md" lines="12-18" revision="before">\n**Before** a < b\n</excerpt>'
+      );
+      expect(text).toContain(
+        '<excerpt id="2" path="projects/copilot.md" lines="12-18" revision="after">\n*After* a < b\n</excerpt>'
+      );
+      expect(text).toContain(
+        '<excerpt id="3" path="projects/copilot.md" lines="20-21">\nLive note\n</excerpt>'
+      );
+    });
+
     it("pairs each excerpt instruction by id, tells the model instructions are direct requests, and keeps web selections separate (https://github.com/Hu-LiHua/obsidian-copilot/issues/3)", () => {
       const blocks = buildPromptBlocks("这两段和网页说法对得上吗？", {
         notes: [],

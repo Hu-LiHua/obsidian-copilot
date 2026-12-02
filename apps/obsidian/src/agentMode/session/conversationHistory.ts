@@ -41,7 +41,10 @@ function renderMessageContext(context: MessageContext | undefined): string[] {
   for (const sel of context.selectedTextContexts ?? []) {
     if (isNoteSelectedTextContext(sel)) {
       const location = sel.startLine > 0 ? `, lines ${sel.startLine}-${sel.endLine}` : "";
-      lines.push(`[selected from ${sel.noteTitle}] (${sel.notePath}${location})`);
+      // A revision says the excerpt came from a diff snapshot, not necessarily from the note on disk.
+      // https://github.com/Hu-LiHua/obsidian-copilot/issues/17
+      const revision = sel.diffRevision ? `, revision="${sel.diffRevision}"` : "";
+      lines.push(`[selected from ${sel.noteTitle}] (${sel.notePath}${location}${revision})`);
       const excerpt = trimHead(
         sel.content.trim(),
         CONVERSATION_HISTORY_TOOL_OUTPUT_MAX_CHARS,

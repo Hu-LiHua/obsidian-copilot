@@ -6,6 +6,7 @@ import {
 } from "@/system-prompts/systemPromptBuilder";
 import { ChainType } from "@/chainType";
 import { getChainType } from "@/aiParams";
+import { getActiveNoteForChat } from "@/lib/diffCarrier";
 import { logError, logInfo, logWarn } from "@/logger";
 import { ChatMessage, MessageContext } from "@/types/message";
 import { processPrompt, type ProcessedPromptResult } from "@/commands/customCommandUtils";
@@ -183,7 +184,7 @@ export class ChatManager {
     try {
       logInfo(`[ChatManager] Sending message: "${displayText}"`);
 
-      const activeNote = this.plugin.app.workspace.getActiveFile();
+      const activeNote = getActiveNoteForChat(this.plugin.app);
 
       // The slash menu leaves an alias in the composer; expand it so Quick Chat sends the same full prompt as Agent Chat.
       // https://github.com/logancyang/obsidian-copilot/issues/2960#issuecomment-5445353610
@@ -265,7 +266,7 @@ export class ChatManager {
         return false;
       }
 
-      const activeNote = this.plugin.app.workspace.getActiveFile();
+      const activeNote = getActiveNoteForChat(this.plugin.app);
       const { processedPrompt: systemPrompt, includedFiles: systemPromptIncludedFiles } =
         await this.getSystemPromptForMessage(this.plugin.app.vault, activeNote);
       await this.contextManager.reprocessMessageContext(
@@ -342,7 +343,7 @@ export class ChatManager {
       // Fresh instructions can change template-note dedup, so retries rebuild context even when an envelope exists.
       // https://github.com/logancyang/obsidian-copilot/issues/3210
       const chainType = getChainType();
-      const activeNote = this.plugin.app.workspace.getActiveFile();
+      const activeNote = getActiveNoteForChat(this.plugin.app);
       const { processedPrompt: systemPrompt, includedFiles: systemPromptIncludedFiles } =
         await this.getSystemPromptForMessage(this.plugin.app.vault, activeNote);
       await this.contextManager.reprocessMessageContext(

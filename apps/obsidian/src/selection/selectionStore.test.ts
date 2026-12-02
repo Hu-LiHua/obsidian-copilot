@@ -1,11 +1,14 @@
 import {
   MAX_PINNED_SELECTIONS,
   clearSelection,
+  diffSelectionLocation,
   dismissSelection,
   getPinnedSelectionInstruction,
   getSelectedTextContexts,
+  noteSelectionKey,
   pinSelection,
   reportSelection,
+  selectionKeyFor,
   subscribeSelection,
   useSelectedTextContexts,
 } from "@/selection/selectionStore";
@@ -16,6 +19,7 @@ const ISSUE_797 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/
 const ISSUE_842 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/842";
 const ISSUE_1 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/1";
 const ISSUE_3 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/3";
+const ISSUE_17 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/17";
 
 let nextId = 0;
 const noteExcerpt = (notePath: string, content: string): NoteSelectedTextContext => ({
@@ -49,6 +53,29 @@ const add = (context: NoteSelectedTextContext | WebSelectedTextContext, key: str
 
 describe("selectionStore", () => {
   beforeEach(() => clearSelection());
+
+  describe("diffSelectionLocation()", () => {
+    it(`keys the Before pane, the After pane, and the live note apart at identical lines (${ISSUE_17})`, () => {
+      expect(diffSelectionLocation("Research.md", "before")).toBe("diff:before:Research.md");
+      expect(diffSelectionLocation("Research.md", "after")).toBe("diff:after:Research.md");
+      expect(diffSelectionLocation("Research.md")).toBe("diff:Research.md");
+    });
+
+    it(`keeps the live-note location unchanged (${ISSUE_17})`, () => {
+      expect(diffSelectionLocation("Research.md", "before")).not.toBe("Research.md");
+    });
+  });
+
+  describe("selectionKeyFor()", () => {
+    it(`builds the same ordered range identity the note key uses (${ISSUE_17})`, () => {
+      expect(
+        selectionKeyFor("diff:after:Research.md", { line: 4, ch: 7 }, { line: 2, ch: 0 })
+      ).toBe("diff:after:Research.md:2:0:4:7");
+      expect(noteSelectionKey("Research.md", { line: 2, ch: 0 }, { line: 4, ch: 7 })).toBe(
+        "Research.md:2:0:4:7"
+      );
+    });
+  });
 
   describe("reportSelection()", () => {
     it("attaches a reported selection and replaces it with the next one from any source", () => {

@@ -655,6 +655,34 @@ describe("AgentChatInput", () => {
       expect(jest.mocked(backend.sendMessage).mock.calls[0][1]?.notes).toEqual([note]);
     });
 
+    it("keeps a rendered diff carrier out of the active-note context (https://github.com/Hu-LiHua/obsidian-copilot/issues/17)", async () => {
+      const carrier = makeFile("assets/temp/after.md");
+      const backend = {
+        sendMessage: jest.fn(() => ({ turn: Promise.resolve() })),
+        takeWithdrawnPrompts: () => [],
+      } as unknown as AgentChatBackend;
+      const app = {
+        workspace: { getActiveFile: () => carrier },
+        plugins: {
+          getPlugin: (id: string) =>
+            id === "obsidian-git"
+              ? {
+                  resolveDiffCarrier: () => ({
+                    notePath: "Projects/Research.md",
+                    revision: "after",
+                  }),
+                }
+              : null,
+        },
+      } as unknown as App;
+      renderInput(backend, makeDraft({ input: "Summarize {activeNote}" }), { app });
+
+      fireEvent.click(screen.getByText("send"));
+
+      await waitFor(() => expect(backend.sendMessage).toHaveBeenCalledTimes(1));
+      expect(jest.mocked(backend.sendMessage).mock.calls[0][1]).toBeUndefined();
+    });
+
     it("returns the folders of queued follow-ups to the composer, each once (https://github.com/logancyang/obsidian-copilot/issues/3858)", async () => {
       const { backend, getDraft, settleCancel } = setupCancellation();
       act(() => getDraft().setInput("first turn"));

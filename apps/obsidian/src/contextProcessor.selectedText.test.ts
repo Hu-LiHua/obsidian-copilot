@@ -37,6 +37,28 @@ describe("contextProcessor", () => {
         );
       });
 
+      it(`tags a diff note selection with its revision and keeps its Markdown unescaped (${"https://github.com/Hu-LiHua/obsidian-copilot/issues/17"})`, () => {
+        const before = {
+          ...noteContext,
+          content: "**old** a < b\n`code`",
+          diffRevision: "before" as const,
+        };
+        const after = { ...noteContext, id: "note-2", diffRevision: "after" as const };
+
+        expect(processor.processSelectedTextContexts([before])).toContain(
+          `\n\n<${SELECTED_TEXT_TAG} revision="before">\n<title>Algorithms</title>\n<path>dev/algorithms.md</path>\n<start_line>10</start_line>\n<end_line>12</end_line>\n<content>\n**old** a < b\n\`code\`\n</content>\n</${SELECTED_TEXT_TAG}>`
+        );
+        expect(processor.processSelectedTextContexts([after])).toContain(
+          `<${SELECTED_TEXT_TAG} revision="after">`
+        );
+      });
+
+      it(`leaves a live-note selection without a revision attribute (${"https://github.com/Hu-LiHua/obsidian-copilot/issues/17"})`, () => {
+        const result = processor.processSelectedTextContexts([noteContext]);
+
+        expect(result.startsWith(`\n\n<${SELECTED_TEXT_TAG}>`)).toBe(true);
+      });
+
       it("formats a web selection with title, url, and content and no note fields", () => {
         const result = processor.processSelectedTextContexts([webContext]);
 

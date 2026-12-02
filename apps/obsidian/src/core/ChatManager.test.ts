@@ -53,6 +53,7 @@ import { processPrompt } from "@/commands/customCommandUtils";
 
 const ISSUE_3210 = "https://github.com/logancyang/obsidian-copilot/issues/3210";
 const ISSUE_667 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/667";
+const ISSUE_17 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/17";
 
 const PROCESSED_CONTENT = "Hello with context";
 const REFRESHED_CONTENT = "Hello with refreshed context";
@@ -199,6 +200,32 @@ describe("ChatManager", () => {
 
         expect(chatManager.getMessage(messageId)?.context?.notes).toEqual([activeFile]);
         expect(mockContextManager.processMessageContext.mock.calls[0][6]).toBe(activeFile);
+      });
+
+      it(`keeps a rendered diff carrier out of the message context even when it is active (${ISSUE_17})`, async () => {
+        const carrier = mockTFile({ path: "assets/temp/after.md", basename: "after" });
+        getActiveFile.mockReturnValue(carrier);
+        (app as unknown as { plugins: unknown }).plugins = {
+          getPlugin: (id: string) =>
+            id === "obsidian-git"
+              ? {
+                  resolveDiffCarrier: () => ({
+                    notePath: "Projects/Research.md",
+                    revision: "after",
+                  }),
+                }
+              : null,
+        };
+
+        const messageId = await chatManager.sendMessage(
+          "Summarize {activeNote}",
+          emptyContext(),
+          ChainType.LLM_CHAIN,
+          true
+        );
+
+        expect(chatManager.getMessage(messageId)?.context?.notes).toEqual([]);
+        expect(mockContextManager.processMessageContext.mock.calls[0][6]).toBeNull();
       });
 
       it("adds the active note when the text mentions it and its badge is off (https://github.com/Brevilabs/obsidian-copilot-private/issues/932)", async () => {
