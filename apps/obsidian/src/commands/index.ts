@@ -30,7 +30,7 @@ import { WebSelectedTextContext } from "@/types/message";
 import { isSourceModeOn } from "@/utils";
 import { isDesktopRuntime } from "@/utils/desktopRuntime";
 import { lookupDiffCarrier } from "@/lib/diffCarrier";
-import { Editor, MarkdownView, Notice, TFile, type App } from "obsidian";
+import { Editor, MarkdownView, Notice, TFile, type App, type MarkdownFileInfo } from "obsidian";
 import { v4 as uuidv4 } from "uuid";
 import { COMMAND_IDS, COMMAND_ICONS, COMMAND_NAMES, CommandId } from "@/constants";
 import {
@@ -93,22 +93,24 @@ function addCheckCommand(
 // editor while the workspace's active file is null or the pane's temporary carrier. The active editor and
 // active Markdown view remain fallbacks for a command palette that holds focus elsewhere.
 // https://github.com/Hu-LiHua/obsidian-copilot/issues/18
-function activeSelectionTarget(app: App): EditorSelectionTarget | null {
+function activeEditorCandidates(app: App): MarkdownFileInfo[] {
+  const candidates: MarkdownFileInfo[] = [];
   const focused = focusedEditorInfo(activeDocument);
-  if (focused?.editor) {
-    const target = resolveEditorSelectionTarget(app, focused.editor, focused.file);
-    if (target) return target;
-  }
+  if (focused) candidates.push(focused);
 
   const activeEditor = app.workspace.activeEditor;
-  if (activeEditor?.editor) {
-    const target = resolveEditorSelectionTarget(app, activeEditor.editor, activeEditor.file);
-    if (target) return target;
-  }
+  if (activeEditor) candidates.push(activeEditor);
 
   const activeView = app.workspace.getActiveViewOfType(MarkdownView);
-  if (activeView?.editor) {
-    return resolveEditorSelectionTarget(app, activeView.editor, activeView.file);
+  if (activeView) candidates.push(activeView);
+  return candidates;
+}
+
+function activeSelectionTarget(app: App): EditorSelectionTarget | null {
+  for (const info of activeEditorCandidates(app)) {
+    if (!info.editor) continue;
+    const target = resolveEditorSelectionTarget(app, info.editor, info.file);
+    if (target) return target;
   }
   return null;
 }
@@ -116,11 +118,8 @@ function activeSelectionTarget(app: App): EditorSelectionTarget | null {
 // Quick Ask and quick commands rewrite the note in place, which a temporary diff snapshot must never receive.
 // https://github.com/Hu-LiHua/obsidian-copilot/issues/18
 function isDiffCarrierActive(app: App): boolean {
-  const focused = focusedEditorInfo(activeDocument);
   const path =
-    focused?.file?.path ??
-    app.workspace.activeEditor?.file?.path ??
-    app.workspace.getActiveViewOfType(MarkdownView)?.file?.path ??
+    activeEditorCandidates(app).find((info) => info.file)?.file?.path ??
     app.workspace.getActiveFile()?.path;
   return path ? lookupDiffCarrier(app, path).type !== "note" : false;
 }

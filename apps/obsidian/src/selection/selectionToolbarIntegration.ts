@@ -18,6 +18,7 @@ import {
   type KeyedSelection,
 } from "@/selection/selectionStore";
 import { formatExcerptLocationLabel } from "@/utils/excerptLocation";
+import { editorViewOf } from "@/selection/editorView";
 
 const TOOLBAR_PLUGIN_ID = "selection-toolbar";
 const TOOLBAR_READY_EVENT = "selection-toolbar:ready";
@@ -94,7 +95,7 @@ function resolveSelectionTarget(
 }
 
 function resolveEditorView(ctx: ToolbarSelectionContext): EditorView | null {
-  return ctx.view ?? ctx.editor?.cm ?? null;
+  return ctx.view ?? editorViewOf(ctx.editor);
 }
 
 function toolbarSelectionReport(

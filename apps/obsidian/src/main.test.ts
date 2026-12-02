@@ -549,6 +549,7 @@ describe("main", () => {
             },
             workspace: {
               getLeavesOfType: jest.fn(() => []),
+              iterateAllLeaves: jest.fn(),
               on: jest.fn(),
               onLayoutReady: jest.fn(),
               getActiveViewOfType: jest.fn(() => null),

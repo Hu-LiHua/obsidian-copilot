@@ -5,7 +5,6 @@ import {
   dismissSelection,
   getPinnedSelectionInstruction,
   getSelectedTextContexts,
-  noteSelectionKey,
   pinSelection,
   reportSelection,
   selectionKeyFor,
@@ -67,11 +66,11 @@ describe("selectionStore", () => {
   });
 
   describe("selectionKeyFor()", () => {
-    it(`builds the same ordered range identity the note key uses (${ISSUE_17})`, () => {
+    it(`orders a range dragged backwards into the same identity as one dragged forwards (${ISSUE_17})`, () => {
       expect(
         selectionKeyFor("diff:after:Research.md", { line: 4, ch: 7 }, { line: 2, ch: 0 })
       ).toBe("diff:after:Research.md:2:0:4:7");
-      expect(noteSelectionKey("Research.md", { line: 2, ch: 0 }, { line: 4, ch: 7 })).toBe(
+      expect(selectionKeyFor("Research.md", { line: 2, ch: 0 }, { line: 4, ch: 7 })).toBe(
         "Research.md:2:0:4:7"
       );
     });

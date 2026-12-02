@@ -25,14 +25,6 @@ export function selectionKeyFor(
   return `${location}:${start.line}:${start.ch}:${end.line}:${end.ch}`;
 }
 
-export function noteSelectionKey(
-  path: string,
-  first: EditorPosition,
-  second: EditorPosition
-): string {
-  return selectionKeyFor(path, first, second);
-}
-
 // A diff pane and the live note can show identical lines, so each pane carries its own identity; a carrier
 // without a revision still stays apart from the note it shows. https://github.com/Hu-LiHua/obsidian-copilot/issues/17
 export function diffSelectionLocation(notePath: string, diffRevision?: DiffRevision): string {

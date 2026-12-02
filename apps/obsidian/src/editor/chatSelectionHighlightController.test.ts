@@ -46,9 +46,13 @@ describe("chatSelectionHighlightController", () => {
   const viewContainers: HTMLElement[] = [];
   let activeNote: MarkdownView | null;
   let chatLeaves: WorkspaceLeaf[];
+  let registeredLeaves: WorkspaceLeaf[];
+  let windowOpenHandler: ((win: { doc: Document }) => void) | null;
   let workspace: {
     getActiveViewOfType: () => unknown;
     getLeavesOfType: (type: string) => WorkspaceLeaf[];
+    iterateAllLeaves: (callback: (leaf: WorkspaceLeaf) => void) => void;
+    on: (name: string, callback: (win: { doc: Document }) => void) => unknown;
   };
   let controller: ChatSelectionHighlightController;
 
@@ -101,6 +105,38 @@ describe("chatSelectionHighlightController", () => {
     return { leaf, before, after, containerEl };
   }
 
+  function openPopoutDiffPanes(): {
+    leaf: WorkspaceLeaf;
+    before: EditorView;
+    after: EditorView;
+    doc: Document;
+  } {
+    const doc = document.implementation.createHTMLDocument();
+    const containerEl = doc.createElement("div");
+    doc.body.appendChild(containerEl);
+
+    const before = new EditorView({
+      state: EditorState.create({ doc: BEFORE_TEXT, selection: BEFORE_CHANGE }),
+      parent: containerEl,
+    });
+    const after = new EditorView({
+      state: EditorState.create({ doc: AFTER_TEXT, selection: AFTER_CHANGE }),
+      parent: containerEl,
+    });
+    editors.push(before, after);
+
+    const leaf = {
+      view: { containerEl },
+      getViewState: () => ({ type: DIFF_VIEW_TYPE }),
+    } as unknown as WorkspaceLeaf;
+    registeredLeaves.push(leaf);
+    return { leaf, before, after, doc };
+  }
+
+  function focusIn(editor: EditorView): void {
+    editor.contentDOM.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  }
+
   function leafOfType(type: string): WorkspaceLeaf {
     return { view: {}, getViewState: () => ({ type }) } as unknown as WorkspaceLeaf;
   }
@@ -136,12 +172,20 @@ describe("chatSelectionHighlightController", () => {
   beforeEach(() => {
     activeNote = null;
     chatLeaves = [];
+    registeredLeaves = [];
+    windowOpenHandler = null;
     workspace = {
       getActiveViewOfType: () => activeNote,
       getLeavesOfType: (type) => chatLeaves.filter((leaf) => leaf.getViewState().type === type),
+      iterateAllLeaves: (callback) => registeredLeaves.forEach(callback),
+      on: (name, callback) => {
+        if (name === "window-open") windowOpenHandler = callback;
+        return {};
+      },
     };
     const plugin = {
       app: { workspace },
+      registerEvent: jest.fn(),
     } as unknown as CopilotPlugin;
     controller = new ChatSelectionHighlightController(plugin);
   });
@@ -281,6 +325,28 @@ describe("chatSelectionHighlightController", () => {
 
         expect(highlightedText(note.editor)).toBeNull();
       });
+
+      it("keeps the popout diff pane's selected text highlighted when focus moves to the chat (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openPopoutDiffPanes();
+        controller.initialize();
+        focusIn(diff.after);
+
+        focus(leafOfType(CHAT_VIEWTYPE));
+
+        expect(highlightedText(diff.after)).toBe("After");
+        expect(highlightedText(diff.before)).toBeNull();
+      });
+
+      it("tracks a popout window opened after the plugin loaded (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        controller.initialize();
+        const diff = openPopoutDiffPanes();
+        windowOpenHandler?.({ doc: diff.doc });
+        focusIn(diff.before);
+
+        focus(leafOfType(CHAT_AGENT_VIEWTYPE));
+
+        expect(highlightedText(diff.before)).toBe("Before");
+      });
     });
 
     describe("persistFromPointerDown()", () => {
@@ -324,6 +390,17 @@ describe("chatSelectionHighlightController", () => {
         controller.persistFromPointerDown();
 
         expect(highlightedText(note.editor)).toBeNull();
+      });
+
+      it("highlights the popout diff pane when the chat input in another window is pressed (https://github.com/Hu-LiHua/obsidian-copilot/issues/19)", () => {
+        const diff = openPopoutDiffPanes();
+        controller.initialize();
+        focusIn(diff.before);
+
+        controller.persistFromPointerDown();
+
+        expect(highlightedText(diff.before)).toBe("Before");
+        expect(highlightedText(diff.after)).toBeNull();
       });
     });
 

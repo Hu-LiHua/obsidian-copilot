@@ -1,7 +1,7 @@
 import { Notice, editorInfoField, type App, type Editor, type TFile } from "obsidian";
-import type { EditorView } from "@codemirror/view";
 import { lookupDiffCarrier, type DiffCarrierLocation } from "@/lib/diffCarrier";
 import { editorSelectionReport } from "@/selection/selectionWatcher";
+import { editorViewOf } from "@/selection/editorView";
 import {
   MAX_PINNED_SELECTIONS,
   pinSelection,
@@ -29,7 +29,7 @@ export function resolveEditorSelectionTarget(
   editor: Editor,
   file?: TFile | null
 ): EditorSelectionTarget | null {
-  const info = (editor as { cm?: EditorView }).cm?.state.field(editorInfoField, false);
+  const info = editorViewOf(editor)?.state.field(editorInfoField, false);
   const targetFile = file ?? info?.file ?? null;
   if (!targetFile) return null;
 

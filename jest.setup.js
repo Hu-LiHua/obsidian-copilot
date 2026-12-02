@@ -57,6 +57,14 @@ if (typeof Node !== "undefined" && !Object.prototype.hasOwnProperty.call(Node.pr
     configurable: true,
   });
 }
+if (
+  typeof Node !== "undefined" &&
+  !Object.prototype.hasOwnProperty.call(Node.prototype, "instanceOf")
+) {
+  Node.prototype.instanceOf = function (type) {
+    return this instanceof type;
+  };
+}
 if (typeof Node !== "undefined" && !Object.prototype.hasOwnProperty.call(Node.prototype, "win")) {
   Object.defineProperty(Node.prototype, "win", {
     get() {

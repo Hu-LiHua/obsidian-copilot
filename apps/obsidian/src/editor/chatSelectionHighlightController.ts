@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { MarkdownView, type WorkspaceLeaf } from "obsidian";
+import { MarkdownView, type Editor, type WorkspaceLeaf } from "obsidian";
 
 import type CopilotPlugin from "@/main";
 import { CHAT_AGENT_VIEWTYPE, CHAT_VIEWTYPE } from "@/constants";
@@ -9,6 +9,7 @@ import {
   createPersistentHighlight,
   type PersistentHighlightRange,
 } from "@/editor/persistentHighlight";
+import { editorViewOf } from "@/selection/editorView";
 
 const chatHighlight = createPersistentHighlight("copilot-chat-selection-highlight");
 const CHAT_VIEW_TYPES = [CHAT_VIEWTYPE, CHAT_AGENT_VIEWTYPE] as const;
@@ -31,7 +32,7 @@ interface Snapshot {
 }
 
 interface EditorHostView {
-  editor?: { cm?: EditorView };
+  editor?: Editor;
   containerEl?: HTMLElement;
 }
 
@@ -46,7 +47,7 @@ export class ChatSelectionHighlightController {
   private lastFocusedEditor: EditorView | null = null;
   private lastActiveLeafHadEditor = false;
   private snapshot: Snapshot | null = null;
-  private focusDocument: Document | null = null;
+  private readonly focusDocuments = new Set<Document>();
 
   private readonly handleFocusIn = (event: FocusEvent): void => {
     const editor = this.editorIn(event.target);
@@ -63,7 +64,8 @@ export class ChatSelectionHighlightController {
   initialize(): void {
     this.listenForEditorFocus();
     const markdownView = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
-    const editor = this.editorIn(activeDocument.activeElement) ?? markdownView?.editor?.cm;
+    const editor =
+      this.editorIn(activeDocument.activeElement) ?? editorViewOf(markdownView?.editor);
     if (editor) {
       this.rememberFocusedEditor(editor);
     }
@@ -71,8 +73,10 @@ export class ChatSelectionHighlightController {
 
   cleanup(): void {
     this.clear();
-    this.focusDocument?.removeEventListener("focusin", this.handleFocusIn);
-    this.focusDocument = null;
+    for (const doc of this.focusDocuments) {
+      doc.removeEventListener("focusin", this.handleFocusIn);
+    }
+    this.focusDocuments.clear();
     this.lastFocusedEditor = null;
     this.lastActiveLeafHadEditor = false;
   }
@@ -105,7 +109,7 @@ export class ChatSelectionHighlightController {
     // A pointerdown in the chat fires before the chat takes the focus, so the originating editor still holds it;
     // preferring that editor keeps a diff pane distinct from the stale active note its leaf reports.
     // https://github.com/Hu-LiHua/obsidian-copilot/issues/19
-    const editor = this.editorIn(activeDocument.activeElement) ?? this.activeMarkdownEditor();
+    const editor = this.focusedEditor() ?? this.activeMarkdownEditor();
     if (!editor || this.isChatEditor(editor)) {
       return;
     }
@@ -124,11 +128,11 @@ export class ChatSelectionHighlightController {
   private editorOfLeaf(leaf: WorkspaceLeaf | null): EditorView | null {
     const view = leaf?.view as EditorHostView | undefined;
     if (view instanceof MarkdownView) {
-      return view.editor?.cm ?? null;
+      return editorViewOf(view.editor);
     }
 
     const containerEl = view?.containerEl;
-    const active = containerEl?.ownerDocument.activeElement;
+    const active = containerEl?.doc.activeElement;
     return containerEl && active && containerEl.contains(active) ? this.editorIn(active) : null;
   }
 
@@ -139,7 +143,15 @@ export class ChatSelectionHighlightController {
   }
 
   private activeMarkdownEditor(): EditorView | null {
-    return this.plugin.app.workspace.getActiveViewOfType(MarkdownView)?.editor?.cm ?? null;
+    return editorViewOf(this.plugin.app.workspace.getActiveViewOfType(MarkdownView)?.editor);
+  }
+
+  private focusedEditor(): EditorView | null {
+    const focused = this.editorIn(activeDocument.activeElement);
+    if (focused) return focused;
+
+    const lastFocused = this.lastFocusedEditor;
+    return lastFocused && lastFocused.dom.doc !== activeDocument ? lastFocused : null;
   }
 
   private rememberFocusedEditor(view: EditorView): void {
@@ -163,9 +175,22 @@ export class ChatSelectionHighlightController {
   }
 
   private listenForEditorFocus(): void {
-    if (this.focusDocument) return;
-    this.focusDocument = activeDocument;
-    this.focusDocument.addEventListener("focusin", this.handleFocusIn);
+    this.trackFocusDocument(activeDocument);
+    this.plugin.app.workspace.iterateAllLeaves((leaf) => {
+      const containerEl = (leaf.view as EditorHostView | undefined)?.containerEl;
+      if (containerEl) {
+        this.trackFocusDocument(containerEl.doc);
+      }
+    });
+    this.plugin.registerEvent(
+      this.plugin.app.workspace.on("window-open", (win) => this.trackFocusDocument(win.doc))
+    );
+  }
+
+  private trackFocusDocument(doc: Document): void {
+    if (this.focusDocuments.has(doc)) return;
+    this.focusDocuments.add(doc);
+    doc.addEventListener("focusin", this.handleFocusIn);
   }
 
   private persist(cm: EditorView | null): void {
