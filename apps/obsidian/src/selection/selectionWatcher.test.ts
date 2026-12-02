@@ -29,6 +29,7 @@ const ISSUE_597 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/
 const ISSUE_794 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/794";
 const ISSUE_7 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/7";
 const ISSUE_11 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/11";
+const ISSUE_14 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/14";
 const ISSUE_17 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/17";
 const ISSUE_18 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/18";
 
@@ -234,6 +235,17 @@ describe("selectionWatcher", () => {
       button.focus();
 
       expect(focusedEditorView(document)).toBeNull();
+    });
+
+    it(`finds the focused editor when the active element belongs to a popout window (${ISSUE_14})`, () => {
+      const cm = openNoteEditor([], "Research text", research);
+      const popoutActive = {
+        instanceOf: (type: unknown) => type === Element,
+        closest: (selector: string) => (selector === ".cm-editor" ? cm.dom : null),
+      } as unknown as Element;
+      const popoutDocument = { activeElement: popoutActive } as Document;
+
+      expect(focusedEditorView(popoutDocument)).toBe(cm);
     });
   });
 

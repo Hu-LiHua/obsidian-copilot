@@ -49,7 +49,7 @@ export function editorSelectionReport(
 // https://github.com/Hu-LiHua/obsidian-copilot/issues/18
 export function focusedEditorView(doc: Document): EditorView | null {
   const active = doc.activeElement;
-  const editorDom = active instanceof Element ? active.closest(".cm-editor") : null;
+  const editorDom = active?.instanceOf(Element) ? active.closest(".cm-editor") : null;
   if (!editorDom) return null;
   try {
     return EditorView.findFromDOM(editorDom as HTMLElement);

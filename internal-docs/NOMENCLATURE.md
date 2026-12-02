@@ -33,7 +33,7 @@ The words Copilot shows users. Each concept has one plain name; use it in UI lab
 | Saved chats                                                      | Saving chats, chat note                                  | conversation                          |
 | Notes, folders, and other items a project uses as context        | link, Linked, Link context, Unlink                       | inclusion, context source             |
 | A response shown the way a note reads in Obsidian's Live Preview | Live Preview, Reading View                               | source mode, editor view, raw view    |
-| The older or newer version compared in Rendered Diff View        | Before, After                                            | Left, Right, carrier, snapshot        |
+| The older or newer version compared in Rendered Diff View        | Before, After; `Before L12` or `After L12-15` in excerpt labels | Left, Right, carrier, snapshot        |
 
 ## Rules
 
