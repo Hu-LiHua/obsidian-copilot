@@ -43,3 +43,31 @@ _Avoid_: Non-editable, locked view, transient editor
 **Reading Fallback**:
 Automatic use of **Reading View** when **Live Preview** is unsupported by the active platform, host environment, or Obsidian version.
 _Avoid_: Silent failure, plain-text fallback
+
+### Response Diffs
+
+**Response Diff**:
+A file comparison opened from a **Response** in **Copilot Chat** showing the before-and-after state of a modified, created, or deleted file.
+_Avoid_: Turn diff, file diff
+
+**Rendered Diff View**:
+A side-by-side **Live Preview** comparison view showing two Markdown note revisions with synchronized scrolling and inline syntax differences.
+_Avoid_: Renderview, render view
+
+**Plain Diff Fallback**:
+Automatic use of Copilot's built-in line-by-line diff view when **Rendered Diff View** is unavailable or the changed file is not Markdown.
+_Avoid_: Silent failure
+
+**Diff Revision**:
+Which of the two compared states in a **Rendered Diff View** an **Excerpt** refers to: the older `Before` revision or the newer `After` revision.
+_Avoid_: Left pane, right pane, side
+
+### Selection & Excerpts
+
+**Excerpt**:
+A passage selected from a note or a **Diff Revision** in **Rendered Diff View** and attached as context to a chat message, either automatically as the active selection or explicitly pinned for multi-passage reference.
+_Avoid_: Snippet, quote, selection context
+
+**Annotation**:
+A user-authored instruction bound to a specific **Excerpt** in **Live Preview** so the message carries targeted review or edit intent alongside the quoted passage.
+_Avoid_: Comment, inline note
