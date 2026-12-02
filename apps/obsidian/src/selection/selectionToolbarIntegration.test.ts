@@ -18,12 +18,13 @@ import {
 import { editorSelectionReport } from "@/selection/selectionWatcher";
 import type CopilotPlugin from "@/main";
 import type { EditorView } from "@codemirror/view";
-import { Notice, editorInfoField, type Editor } from "obsidian";
+import { Notice, editorInfoField, type Editor, type TFile } from "obsidian";
 import { mockTFile } from "@/__tests__/mockObsidian";
 
 const ISSUE_1 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/1";
 const ISSUE_3 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/3";
 const ISSUE_7 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/7";
+const ISSUE_18 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/18";
 const ADD_ACTION_ID = "copilot.add-selection-to-chat-context";
 const ANNOTATE_ACTION_ID = "copilot.annotate-selection";
 
@@ -35,6 +36,8 @@ interface RegisteredAction {
 }
 
 const research = mockTFile({ path: "Research.md", basename: "Research" });
+const beforeCarrier = mockTFile({ path: "assets/temp/before.md", basename: "before" });
+const afterCarrier = mockTFile({ path: "assets/temp/after.md", basename: "after" });
 
 const editorView = {
   state: {
@@ -93,13 +96,58 @@ function fakePlugin(host: unknown, { canAnnotate = true }: { canAnnotate?: boole
   const cleanups: Array<() => void> = [];
   const showSelectionAnnotation = jest.fn();
   const plugin = {
-    app: { plugins: { plugins: host ? { "selection-toolbar": host } : {} } },
+    app: {
+      plugins: {
+        plugins: host ? { "selection-toolbar": host } : {},
+        getPlugin: () => null,
+      },
+    },
     activateChatViewForContext: jest.fn(),
     canAnnotateSelection: jest.fn(() => canAnnotate),
     showSelectionAnnotation,
     register: (cleanup: () => void) => cleanups.push(cleanup),
   } as unknown as CopilotPlugin;
   return { plugin, cleanups, showSelectionAnnotation };
+}
+
+function fakePluginWithObsidianGit(
+  host: unknown,
+  obsidianGit: unknown,
+  { canAnnotate = true }: { canAnnotate?: boolean } = {}
+) {
+  const result = fakePlugin(host, { canAnnotate });
+  (
+    result.plugin.app as unknown as {
+      plugins: { getPlugin(id: string): unknown };
+    }
+  ).plugins.getPlugin = (id: string) => (id === "obsidian-git" ? obsidianGit : null);
+  return result;
+}
+
+function obsidianGitResolver(
+  carriers: Record<string, { notePath: string; revision?: "before" | "after" }>
+) {
+  return {
+    resolveDiffCarrier: (path: string) => carriers[path] ?? null,
+    isDiffCarrier: (path: string) => path in carriers,
+  };
+}
+
+// A rendered diff pane's selection reaches the toolbar through its CodeMirror view; the pane's carrier
+// file is only visible through Obsidian's own field on that view.
+// https://github.com/Hu-LiHua/obsidian-copilot/issues/18
+function paneSelection(file: TFile, text: string) {
+  const paneEditor = {
+    offsetToPos: (offset: number) => (offset === 10 ? { line: 2, ch: 0 } : { line: 4, ch: 3 }),
+    getRange: () => text,
+  } as unknown as Editor;
+  const view = {
+    state: {
+      field: (field: unknown) =>
+        field === editorInfoField ? { editor: paneEditor, file } : undefined,
+    },
+  } as unknown as EditorView;
+  return { surface: "editor", text, from: 10, to: 20, view };
 }
 
 describe("selectionToolbarIntegration", () => {
@@ -294,6 +342,160 @@ describe("selectionToolbarIntegration", () => {
           instruction: "New instruction",
         }),
       ]);
+    });
+
+    it(`adds a Before pane passage as an excerpt of the real note under the pane's revision (${ISSUE_18})`, () => {
+      const { host, byId } = fakeHost();
+      const { plugin, showSelectionAnnotation } = fakePluginWithObsidianGit(
+        host,
+        obsidianGitResolver({
+          [beforeCarrier.path]: { notePath: "Projects/Research.md", revision: "before" },
+        })
+      );
+
+      registerSelectionToolbarIntegration(plugin);
+      byId(ADD_ACTION_ID).run(paneSelection(beforeCarrier, "Old words"));
+
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({
+          content: "Old words",
+          sourceType: "note",
+          noteTitle: "Research",
+          notePath: "Projects/Research.md",
+          startLine: 3,
+          endLine: 5,
+          diffRevision: "before",
+        }),
+      ]);
+      expect(plugin.activateChatViewForContext).toHaveBeenCalled();
+      expect(showSelectionAnnotation).not.toHaveBeenCalled();
+    });
+
+    it(`keeps Before, After, and the live note as separate excerpts at the same range (${ISSUE_18})`, () => {
+      const { host, byId } = fakeHost();
+      const { plugin } = fakePluginWithObsidianGit(
+        host,
+        obsidianGitResolver({
+          [beforeCarrier.path]: { notePath: "Projects/Research.md", revision: "before" },
+          [afterCarrier.path]: { notePath: "Projects/Research.md", revision: "after" },
+        })
+      );
+
+      registerSelectionToolbarIntegration(plugin);
+      byId(ADD_ACTION_ID).run(paneSelection(beforeCarrier, "Old words"));
+      byId(ADD_ACTION_ID).run(paneSelection(afterCarrier, "New words"));
+      byId(ADD_ACTION_ID).run(editorContext);
+
+      expect(getSelectedTextContexts()).toHaveLength(3);
+      expect(getSelectedTextContexts().map((context) => context.content)).toEqual([
+        "Old words",
+        "New words",
+        "An excerpt",
+      ]);
+      expect(
+        getSelectedTextContexts().map((context) =>
+          context.sourceType === "note"
+            ? {
+                notePath: context.notePath,
+                diffRevision: context.diffRevision,
+                startLine: context.startLine,
+                endLine: context.endLine,
+              }
+            : null
+        )
+      ).toEqual([
+        { notePath: "Projects/Research.md", diffRevision: "before", startLine: 3, endLine: 5 },
+        { notePath: "Projects/Research.md", diffRevision: "after", startLine: 3, endLine: 5 },
+        { notePath: "Research.md", diffRevision: undefined, startLine: 3, endLine: 5 },
+      ]);
+    });
+
+    it(`labels a diff annotation with its revision, pre-fills it, and updates it in place while a bare add keeps it (${ISSUE_18})`, () => {
+      const { host, byId } = fakeHost();
+      const { plugin, showSelectionAnnotation } = fakePluginWithObsidianGit(
+        host,
+        obsidianGitResolver({
+          [beforeCarrier.path]: { notePath: "Projects/Research.md", revision: "before" },
+        })
+      );
+      const pane = paneSelection(beforeCarrier, "Old words");
+
+      registerSelectionToolbarIntegration(plugin);
+      byId(ANNOTATE_ACTION_ID).run(pane);
+
+      expect(showSelectionAnnotation).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          view: pane.view,
+          from: 10,
+          to: 20,
+          locationLabel: "Before L3-5",
+          initialInstruction: undefined,
+        })
+      );
+      const firstRequest = showSelectionAnnotation.mock.calls[0][0] as {
+        onSubmit: (instruction: string) => boolean;
+      };
+      expect(firstRequest.onSubmit("Explain the change")).toBe(true);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({
+          content: "Old words",
+          notePath: "Projects/Research.md",
+          instruction: "Explain the change",
+        }),
+      ]);
+      expect(plugin.activateChatViewForContext).not.toHaveBeenCalled();
+
+      byId(ADD_ACTION_ID).run(pane);
+      expect(getSelectedTextContexts()).toHaveLength(1);
+      expect(getSelectedTextContexts()[0]).toMatchObject({ instruction: "Explain the change" });
+
+      byId(ANNOTATE_ACTION_ID).run(pane);
+      expect(showSelectionAnnotation).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          locationLabel: "Before L3-5",
+          initialInstruction: "Explain the change",
+        })
+      );
+      const secondRequest = showSelectionAnnotation.mock.calls[1][0] as {
+        onSubmit: (instruction: string) => boolean;
+      };
+      expect(secondRequest.onSubmit("Recheck the change")).toBe(true);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ instruction: "Recheck the change" }),
+      ]);
+    });
+
+    it(`offers Add to Copilot but not Annotate for a diff pane when Quick Chat is the destination (${ISSUE_18})`, () => {
+      const { host, byId } = fakeHost();
+      const { plugin } = fakePluginWithObsidianGit(
+        host,
+        obsidianGitResolver({
+          [afterCarrier.path]: { notePath: "Projects/Research.md", revision: "after" },
+        }),
+        { canAnnotate: false }
+      );
+      const pane = paneSelection(afterCarrier, "New words");
+
+      registerSelectionToolbarIntegration(plugin);
+
+      expect(byId(ADD_ACTION_ID).isAvailable(pane)).toBe(true);
+      expect(byId(ANNOTATE_ACTION_ID).isAvailable(pane)).toBe(false);
+    });
+
+    it(`leaves a carrier the installed obsidian-git cannot resolve out of both actions (${ISSUE_18})`, () => {
+      const { host, byId } = fakeHost();
+      const { plugin } = fakePluginWithObsidianGit(host, {
+        isDiffCarrier: (path: string) => path === beforeCarrier.path,
+      });
+      const pane = paneSelection(beforeCarrier, "Old words");
+
+      registerSelectionToolbarIntegration(plugin);
+      expect(byId(ADD_ACTION_ID).isAvailable(pane)).toBe(false);
+      expect(byId(ANNOTATE_ACTION_ID).isAvailable(pane)).toBe(false);
+
+      byId(ADD_ACTION_ID).run(pane);
+      expect(getSelectedTextContexts()).toEqual([]);
+      expect(Notice).toHaveBeenCalledWith("No text selected");
     });
 
     it(`preserves the plugin receiver when Annotate opens the annotation overlay on a class instance (${ISSUE_3})`, () => {

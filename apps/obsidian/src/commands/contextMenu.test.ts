@@ -3,6 +3,9 @@ import { getCachedCustomCommands } from "@/commands/state";
 import type { CustomCommand } from "@/commands/type";
 import { COMMAND_IDS } from "@/constants";
 import type { App, Menu } from "obsidian";
+import { mockTFile } from "@/__tests__/mockObsidian";
+
+const ISSUE_18 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/18";
 
 jest.mock("@/commands/state", () => ({
   getCachedCustomCommands: jest.fn(() => []),
@@ -104,6 +107,47 @@ describe("contextMenu", () => {
 
       findItem(findItem(menu, "Copilot")!.submenu!, "Quick Ask")?.click?.();
       expect(executeCommandById).toHaveBeenCalledWith(`copilot:${COMMAND_IDS.TRIGGER_QUICK_ASK}`);
+    });
+
+    it.each([
+      [
+        "a resolved carrier",
+        {
+          resolveDiffCarrier: () => ({ notePath: "Projects/Research.md", revision: "after" }),
+          isDiffCarrier: (): boolean => true,
+        },
+      ],
+      [
+        "a carrier the installed obsidian-git cannot resolve",
+        { isDiffCarrier: (): boolean => true },
+      ],
+    ])(`leaves the Copilot submenu out for %s (${ISSUE_18})`, (_case, obsidianGit) => {
+      jest.mocked(getCachedCustomCommands).mockReturnValue([]);
+      const carrier = mockTFile({ path: "assets/temp/after.md" });
+      const menu = new TestMenu();
+      const app = {
+        commands: { executeCommandById: jest.fn() },
+        plugins: { getPlugin: () => obsidianGit },
+      } as unknown as App;
+
+      registerContextMenu(menu as unknown as Menu, app, { file: carrier });
+
+      expect(findItem(menu, "Copilot")).toBeUndefined();
+    });
+
+    it(`keeps the Copilot submenu for an ordinary note (${ISSUE_18})`, () => {
+      jest.mocked(getCachedCustomCommands).mockReturnValue([]);
+      const menu = new TestMenu();
+      const app = {
+        commands: { executeCommandById: jest.fn() },
+        plugins: { getPlugin: () => ({ resolveDiffCarrier: () => null }) },
+      } as unknown as App;
+
+      registerContextMenu(menu as unknown as Menu, app, {
+        file: mockTFile({ path: "Projects/Research.md" }),
+      });
+
+      expect(findItem(menu, "Copilot")).toBeDefined();
     });
   });
 });

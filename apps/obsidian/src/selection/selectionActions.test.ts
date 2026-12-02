@@ -1,6 +1,7 @@
 import {
   addSelectionToChatContext,
-  buildEditorSelectionReport,
+  buildResolvedEditorSelectionReport,
+  resolveEditorSelectionTarget,
   tryPinSelection,
 } from "@/selection/selectionActions";
 import {
@@ -10,12 +11,14 @@ import {
 } from "@/selection/selectionStore";
 import type CopilotPlugin from "@/main";
 import { Notice } from "obsidian";
-import type { Editor } from "obsidian";
+import type { App, Editor } from "obsidian";
 import { mockTFile } from "@/__tests__/mockObsidian";
 
 const ISSUE_1 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/1";
+const ISSUE_18 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/18";
 
 const research = mockTFile({ path: "Research.md", basename: "Research" });
+const afterCarrier = mockTFile({ path: "assets/temp/after.md", basename: "after" });
 
 function editorWith(text: string, startLine = 2): Editor {
   return {
@@ -24,6 +27,28 @@ function editorWith(text: string, startLine = 2): Editor {
     ],
     getSelection: () => text,
   } as unknown as Editor;
+}
+
+function editorWithCarrierInfo(text: string, carrier: typeof afterCarrier): Editor {
+  return {
+    ...editorWith(text),
+    cm: { state: { field: () => ({ editor: editorWith(text), file: carrier }) } },
+  } as unknown as Editor;
+}
+
+function fakeApp(obsidianGit?: unknown): App {
+  return {
+    plugins: { getPlugin: () => obsidianGit ?? null },
+  } as unknown as App;
+}
+
+function obsidianGitResolver(
+  carriers: Record<string, { notePath: string; revision?: "before" | "after" }>
+) {
+  return {
+    resolveDiffCarrier: (path: string) => carriers[path] ?? null,
+    isDiffCarrier: (path: string) => path in carriers,
+  };
 }
 
 function fakePlugin(): CopilotPlugin {
@@ -36,25 +61,103 @@ describe("selectionActions", () => {
     jest.mocked(Notice).mockClear();
   });
 
-  describe("buildEditorSelectionReport()", () => {
-    it("reports the selected text of the editor with its line range", () => {
-      const report = buildEditorSelectionReport(editorWith("An excerpt"), research);
+  describe("resolveEditorSelectionTarget()", () => {
+    it("keeps an ordinary note editable from the file its editor reports", () => {
+      const editor = editorWith("An excerpt");
 
-      expect(report).toMatchObject({
+      expect(resolveEditorSelectionTarget(fakeApp(), editor, research)).toEqual({
+        editor,
+        file: research,
+      });
+    });
+
+    it(`resolves a diff carrier to the real note and revision without looking the note up (${ISSUE_18})`, () => {
+      const editor = editorWith("An excerpt");
+      const app = fakeApp(
+        obsidianGitResolver({
+          [afterCarrier.path]: { notePath: "Projects/Research.md", revision: "after" },
+        })
+      );
+
+      expect(resolveEditorSelectionTarget(app, editor, afterCarrier)).toEqual({
+        editor,
+        file: afterCarrier,
+        carrier: { notePath: "Projects/Research.md", revision: "after" },
+      });
+    });
+
+    it(`reads the carrier from the focused editor's own view when no active file is passed (${ISSUE_18})`, () => {
+      const app = fakeApp(
+        obsidianGitResolver({
+          [afterCarrier.path]: { notePath: "Projects/Research.md", revision: "after" },
+        })
+      );
+
+      const target = resolveEditorSelectionTarget(
+        app,
+        editorWithCarrierInfo("An excerpt", afterCarrier)
+      );
+
+      expect(target?.editor).toBeDefined();
+      expect(target).toMatchObject({
+        file: afterCarrier,
+        carrier: { notePath: "Projects/Research.md", revision: "after" },
+      });
+    });
+
+    it(`leaves a carrier unresolved when the installed obsidian-git cannot name its note (${ISSUE_18})`, () => {
+      const app = fakeApp({ isDiffCarrier: (path: string) => path === afterCarrier.path });
+
+      expect(resolveEditorSelectionTarget(app, editorWith("An excerpt"), afterCarrier)).toBeNull();
+    });
+  });
+
+  describe("buildResolvedEditorSelectionReport()", () => {
+    it(`reports a diff carrier selection under its real note path, revision, and pane lines (${ISSUE_18})`, () => {
+      const app = fakeApp(
+        obsidianGitResolver({
+          [afterCarrier.path]: { notePath: "Projects/Research.md", revision: "after" },
+        })
+      );
+
+      expect(
+        buildResolvedEditorSelectionReport(app, editorWith("New words"), afterCarrier)
+      ).toMatchObject({
+        location: "diff:after:Projects/Research.md",
+        key: "diff:after:Projects/Research.md:2:0:4:0",
+        context: {
+          content: "New words",
+          noteTitle: "Research",
+          notePath: "Projects/Research.md",
+          startLine: 3,
+          endLine: 5,
+          diffRevision: "after",
+        },
+      });
+    });
+
+    it("reports an ordinary note unchanged", () => {
+      expect(
+        buildResolvedEditorSelectionReport(fakeApp(), editorWith("An excerpt"), research)
+      ).toMatchObject({
         location: "Research.md",
-        context: { content: "An excerpt", notePath: "Research.md", startLine: 3, endLine: 5 },
+        context: { notePath: "Research.md" },
       });
     });
 
     it("reports nothing when the editor has no selection", () => {
-      expect(buildEditorSelectionReport(editorWith(""), research)).toBeNull();
+      expect(buildResolvedEditorSelectionReport(fakeApp(), editorWith(""), research)).toBeNull();
     });
   });
 
   describe("addSelectionToChatContext()", () => {
     it("attaches the selection and opens the chat", async () => {
       const plugin = fakePlugin();
-      const report = buildEditorSelectionReport(editorWith("An excerpt"), research);
+      const report = buildResolvedEditorSelectionReport(
+        fakeApp(),
+        editorWith("An excerpt"),
+        research
+      );
 
       await addSelectionToChatContext(plugin, report!);
 
@@ -64,8 +167,16 @@ describe("selectionActions", () => {
 
     it(`attaches a second selection beside the first one (${ISSUE_1})`, async () => {
       const plugin = fakePlugin();
-      const first = buildEditorSelectionReport(editorWith("First passage", 2), research);
-      const second = buildEditorSelectionReport(editorWith("Second passage", 8), research);
+      const first = buildResolvedEditorSelectionReport(
+        fakeApp(),
+        editorWith("First passage", 2),
+        research
+      );
+      const second = buildResolvedEditorSelectionReport(
+        fakeApp(),
+        editorWith("Second passage", 8),
+        research
+      );
 
       await addSelectionToChatContext(plugin, first!);
       await addSelectionToChatContext(plugin, second!);
@@ -117,7 +228,11 @@ describe("selectionActions", () => {
 
   describe("tryPinSelection()", () => {
     it("pins an excerpt with an instruction without activating the chat view, and shows a notice when the limit is reached (https://github.com/Hu-LiHua/obsidian-copilot/issues/3)", () => {
-      const report = buildEditorSelectionReport(editorWith("Annotated excerpt"), research)!;
+      const report = buildResolvedEditorSelectionReport(
+        fakeApp(),
+        editorWith("Annotated excerpt"),
+        research
+      )!;
       if (report.context.sourceType !== "note") throw new Error("Expected note excerpt");
       expect(
         tryPinSelection({

@@ -1,12 +1,15 @@
 import { openSessionsSidebar } from "@/agentMode";
 import { registerCommands } from "@/commands";
+import { CustomCommandChatModal } from "@/commands/CustomCommandChatModal";
 import { COMMAND_ICONS, COMMAND_IDS, COMMAND_NAMES } from "@/constants";
 import type CopilotPlugin from "@/main";
 import { MiyoRequestError } from "@/miyo/MiyoClient";
 import { getSettings } from "@/settings/model";
+import { clearSelection, getSelectedTextContexts } from "@/selection/selectionStore";
 import { isDesktopRuntime } from "@/utils/desktopRuntime";
 import { waitFor } from "@testing-library/react";
-import { Notice, TFile, type Command } from "obsidian";
+import { EditorView } from "@codemirror/view";
+import { Notice, TFile, type Command, type Editor } from "obsidian";
 
 const mockRequestMiyoIndexRefresh = jest.fn();
 
@@ -48,15 +51,76 @@ function markdownFile(path: string): TFile {
   return new TFileConstructor(path);
 }
 
+const ISSUE_18 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/18";
+
+function selectionEditor(text = "Selected words"): Editor {
+  return {
+    listSelections: () => [{ anchor: { line: 2, ch: 0 }, head: { line: 4, ch: 0 } }],
+    getSelection: () => text,
+  } as unknown as Editor;
+}
+
+function editorViewWith(file: TFile, editor: Editor): EditorView {
+  return {
+    state: { field: () => ({ editor, file }) },
+  } as unknown as EditorView;
+}
+
+function obsidianGitResolver(
+  carriers: Record<string, { notePath: string; revision?: "before" | "after" }>
+) {
+  return {
+    resolveDiffCarrier: (path: string) => carriers[path] ?? null,
+    isDiffCarrier: (path: string) => path in carriers,
+  };
+}
+
+function commandsPlugin(app: unknown, extra: Record<string, unknown> = {}) {
+  const commands: Command[] = [];
+  const plugin = {
+    addCommand: jest.fn((command: Command) => commands.push(command)),
+    app,
+    activateChatViewForContext: jest.fn(),
+    ...extra,
+  } as unknown as CopilotPlugin;
+  registerCommands(plugin, jest.fn());
+  return { plugin, commands };
+}
+
+function fakeWorkspaceApp(options: {
+  activeFile?: TFile | null;
+  activeEditor?: { editor: Editor; file?: TFile | null } | null;
+  activeView?: unknown;
+  obsidianGit?: unknown;
+}) {
+  return {
+    workspace: {
+      getActiveFile: jest.fn(() => options.activeFile ?? null),
+      getActiveViewOfType: jest.fn(() => options.activeView ?? null),
+      activeEditor: options.activeEditor ?? null,
+    },
+    plugins: {
+      getPlugin: (id: string) => (id === "obsidian-git" ? (options.obsidianGit ?? null) : null),
+    },
+  };
+}
+
 describe("commands", () => {
   describe("registerCommands()", () => {
     beforeEach(() => {
       jest.clearAllMocks();
+      clearSelection();
+      document.body.replaceChildren();
       jest.mocked(getSettings).mockReturnValue({
         enableMiyo: false,
         miyoServerUrl: "",
       } as ReturnType<typeof getSettings>);
       mockRequestMiyoIndexRefresh.mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+      document.body.replaceChildren();
     });
 
     it("registers the new Quick Chat command with a name distinct from Agent Chat", () => {
@@ -281,5 +345,135 @@ describe("commands", () => {
         await waitFor(() => expect(Notice).toHaveBeenCalledWith(expectedNotice));
       }
     );
+
+    it(`adds a diff pane selection from the focused CodeMirror editor when the workspace reports no active file (${ISSUE_18})`, () => {
+      const carrier = markdownFile("assets/temp/before.md");
+      const editor = selectionEditor("Old words");
+      const editorDom = document.createElement("div");
+      editorDom.className = "cm-editor";
+      editorDom.tabIndex = 0;
+      document.body.append(editorDom);
+      editorDom.focus();
+      jest.spyOn(EditorView, "findFromDOM").mockReturnValue(editorViewWith(carrier, editor));
+
+      const app = fakeWorkspaceApp({
+        obsidianGit: obsidianGitResolver({
+          [carrier.path]: { notePath: "Projects/Research.md", revision: "before" },
+        }),
+      });
+      const { plugin, commands } = commandsPlugin(app);
+      const command = commands.find(({ id }) => id === COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT);
+
+      expect(command?.checkCallback?.(true)).toBe(true);
+      command?.checkCallback?.(false);
+
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({
+          content: "Old words",
+          noteTitle: "Research",
+          notePath: "Projects/Research.md",
+          startLine: 3,
+          endLine: 5,
+          diffRevision: "before",
+        }),
+      ]);
+      expect(plugin.activateChatViewForContext).toHaveBeenCalled();
+    });
+
+    it(`adds a diff pane selection when the active editor's file is its carrier (${ISSUE_18})`, () => {
+      const carrier = markdownFile("assets/temp/after.md");
+      const editor = selectionEditor("New words");
+      const app = fakeWorkspaceApp({
+        activeFile: carrier,
+        activeEditor: { editor, file: carrier },
+        obsidianGit: obsidianGitResolver({
+          [carrier.path]: { notePath: "Projects/Research.md", revision: "after" },
+        }),
+      });
+      const { commands } = commandsPlugin(app);
+      const command = commands.find(({ id }) => id === COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT);
+
+      expect(command?.checkCallback?.(true)).toBe(true);
+      command?.checkCallback?.(false);
+
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ notePath: "Projects/Research.md", diffRevision: "after" }),
+      ]);
+    });
+
+    it(`adds an ordinary note selection when the active-file lookup is null (${ISSUE_18})`, () => {
+      const note = markdownFile("Notes/Research.md");
+      const app = fakeWorkspaceApp({ activeEditor: { editor: selectionEditor(), file: note } });
+      const { commands } = commandsPlugin(app);
+      const command = commands.find(({ id }) => id === COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT);
+
+      expect(command?.checkCallback?.(true)).toBe(true);
+      command?.checkCallback?.(false);
+
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ notePath: "Notes/Research.md" }),
+      ]);
+      expect(getSelectedTextContexts()[0]).not.toHaveProperty("diffRevision");
+    });
+
+    it(`leaves the Add selection command unavailable for a carrier the installed obsidian-git cannot resolve (${ISSUE_18})`, () => {
+      const carrier = markdownFile("assets/temp/before.md");
+      const app = fakeWorkspaceApp({
+        activeEditor: { editor: selectionEditor(), file: carrier },
+        obsidianGit: { isDiffCarrier: (path: string) => path === carrier.path },
+      });
+      const { commands } = commandsPlugin(app);
+      const command = commands.find(({ id }) => id === COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT);
+
+      expect(command?.checkCallback?.(true)).toBe(false);
+      command?.checkCallback?.(false);
+
+      expect(getSelectedTextContexts()).toEqual([]);
+    });
+
+    it(`suppresses Quick Ask and Trigger quick command when the active editor is a diff carrier (${ISSUE_18})`, () => {
+      const carrier = markdownFile("assets/temp/after.md");
+      const diffView = {
+        file: carrier,
+        editor: selectionEditor(),
+        getState: () => ({ source: false }),
+      };
+      const showQuickAsk = jest.fn();
+      const app = fakeWorkspaceApp({
+        activeView: diffView,
+        obsidianGit: obsidianGitResolver({
+          [carrier.path]: { notePath: "Projects/Research.md", revision: "after" },
+        }),
+      });
+      const { commands } = commandsPlugin(app, {
+        quickAskController: { show: showQuickAsk },
+      });
+
+      for (const id of [COMMAND_IDS.TRIGGER_QUICK_ASK, COMMAND_IDS.TRIGGER_QUICK_COMMAND]) {
+        const command = commands.find((command) => command.id === id);
+        expect(command?.checkCallback?.(true)).toBe(false);
+        expect(command?.checkCallback?.(false)).toBe(false);
+      }
+      expect(showQuickAsk).not.toHaveBeenCalled();
+      expect(CustomCommandChatModal).not.toHaveBeenCalled();
+    });
+
+    it(`keeps Quick Ask and Trigger quick command available in an ordinary note (${ISSUE_18})`, () => {
+      const note = markdownFile("Notes/Research.md");
+      const noteView = {
+        file: note,
+        editor: selectionEditor(),
+        getState: () => ({ source: false }),
+      };
+      const app = fakeWorkspaceApp({
+        activeView: noteView,
+        activeEditor: { editor: noteView.editor, file: note },
+      });
+      const { commands } = commandsPlugin(app);
+
+      for (const id of [COMMAND_IDS.TRIGGER_QUICK_ASK, COMMAND_IDS.TRIGGER_QUICK_COMMAND]) {
+        expect(commands.find((command) => command.id === id)?.checkCallback?.(true)).toBe(true);
+      }
+    });
   });
 });

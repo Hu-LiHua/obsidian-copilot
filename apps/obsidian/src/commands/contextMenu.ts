@@ -1,7 +1,8 @@
 import { getCommandId, sortCommandsByOrder } from "@/commands/customCommandUtils";
 import { getCachedCustomCommands } from "@/commands/state";
 import { COMMAND_IDS } from "@/constants";
-import type { App, Menu } from "obsidian";
+import { lookupDiffCarrier } from "@/lib/diffCarrier";
+import type { App, MarkdownFileInfo, Menu } from "obsidian";
 import type { CustomCommand } from "./type";
 
 interface CommandManager {
@@ -16,8 +17,16 @@ function hasCommandManager(app: App): app is AppWithCommands {
   return typeof (app as Partial<AppWithCommands>).commands?.executeCommandById === "function";
 }
 
-export function registerContextMenu(menu: Menu, obsidianApp: App): void {
+// Copilot's editor submenu offers Quick Ask, quick commands, and custom commands that edit the note in
+// place. A Rendered Diff View pane is a temporary snapshot, so none of them belong on its right-click menu.
+// https://github.com/Hu-LiHua/obsidian-copilot/issues/18
+export function registerContextMenu(
+  menu: Menu,
+  obsidianApp: App,
+  info?: Pick<MarkdownFileInfo, "file"> | null
+): void {
   if (!hasCommandManager(obsidianApp)) return;
+  if (info?.file && lookupDiffCarrier(obsidianApp, info.file.path).type !== "note") return;
 
   const execute = (commandId: string): void => {
     obsidianApp.commands.executeCommandById(commandId);
