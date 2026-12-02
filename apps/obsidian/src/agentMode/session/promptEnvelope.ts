@@ -163,11 +163,14 @@ function buildContextEnvelope(context: MessageContext | undefined): string | nul
       const id = index + 1;
       const linesAttr =
         excerpt.startLine > 0 ? ` lines="${excerpt.startLine}-${excerpt.endLine}"` : "";
+      // A revision says the excerpt comes from a diff snapshot, not necessarily from the note on disk.
+      // https://github.com/Hu-LiHua/obsidian-copilot/issues/17
+      const revisionAttr = excerpt.diffRevision ? ` revision="${excerpt.diffRevision}"` : "";
       // Excerpt bodies stay unescaped so LaTeX or Markdown angle brackets reach the agent intact;
       // the closing </excerpt> tag acts as the boundary.
       // https://github.com/Hu-LiHua/obsidian-copilot/issues/3
       const body = [
-        `<excerpt id="${id}" path="${escapeXml(excerpt.notePath)}"${linesAttr}>`,
+        `<excerpt id="${id}" path="${escapeXml(excerpt.notePath)}"${linesAttr}${revisionAttr}>`,
         excerpt.content,
         "</excerpt>",
       ];

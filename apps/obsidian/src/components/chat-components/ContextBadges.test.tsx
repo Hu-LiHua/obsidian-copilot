@@ -31,6 +31,12 @@ const note: SelectedTextContext = {
   startLine: 2,
   endLine: 3,
 };
+const diffSelection = (revision?: "before" | "after"): SelectedTextContext => ({
+  ...note,
+  id: `diff-${revision ?? "unknown"}`,
+  content: "The revised passage.",
+  diffRevision: revision,
+});
 const web: SelectedTextContext = {
   id: "web-excerpt",
   sourceType: "web",
@@ -104,6 +110,25 @@ describe("ContextBadges", () => {
         expect(tooltip.textContent).toContain(
           source.sourceType === "note" ? source.notePath : source.url
         );
+      }
+    );
+
+    it.each([
+      ["before", "Before L2-3"],
+      ["after", "After L2-3"],
+      [undefined, "L2-3"],
+    ] as const)(
+      "labels a rendered-diff excerpt %s by its revision and line range, never by a spatial side (https://github.com/Hu-LiHua/obsidian-copilot/issues/17)",
+      (revision, label) => {
+        render(<ContextSelectedTextBadge selectedText={diffSelection(revision)} />);
+
+        expect(screen.getByTestId("label").textContent).toBe("The revised passage.");
+        expect(screen.getByText(label)).toBeTruthy();
+        expect(screen.queryByText(/Left|Right/)).toBeNull();
+        const tooltip = screen.getByRole("tooltip");
+        expect(tooltip.textContent).toContain("The revised passage.");
+        expect(tooltip.textContent).toContain("Projects/Research.md");
+        expect(tooltip.textContent).toContain(label);
       }
     );
 

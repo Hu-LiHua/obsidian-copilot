@@ -1282,7 +1282,7 @@ describe("AgentChatPersistenceManager", () => {
       expect(file.contents).toBe(before);
     });
 
-    it("saves and restores excerpt paths, line ranges, and instructions without saving excerpt text (https://github.com/Hu-LiHua/obsidian-copilot/issues/3)", async () => {
+    it(`saves and restores excerpt paths, line ranges, and instructions without excerpt text or a diff revision (https://github.com/Hu-LiHua/obsidian-copilot/issues/3, ${"https://github.com/Hu-LiHua/obsidian-copilot/issues/17"})`, async () => {
       const saved = await manager.saveSession(
         [
           {
@@ -1300,6 +1300,7 @@ describe("AgentChatPersistenceManager", () => {
                   endLine: 162,
                   content: "$$\\Delta G < 0$$",
                   instruction: "这个数字和第 3 段对不上",
+                  diffRevision: "before",
                 },
                 {
                   id: "s2",
@@ -1320,6 +1321,7 @@ describe("AgentChatPersistenceManager", () => {
       const file = app.files.get(saved!.path)!;
       expect(file.contents).not.toContain("Delta G");
       expect(file.contents).not.toContain("Rendered quote");
+      expect(file.contents).not.toContain("diffRevision");
 
       const loaded = await manager.loadFile(file as unknown as TFile);
 

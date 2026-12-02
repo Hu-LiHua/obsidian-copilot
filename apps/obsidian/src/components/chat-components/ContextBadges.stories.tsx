@@ -97,6 +97,40 @@ export const SelectionFromAnotherNote: StoryObj<Props> = {
   },
 };
 
+export const BeforeRevisionSelection: StoryObj<Props> = {
+  args: {
+    includeActiveNote: false,
+    selectedTextContexts: [{ ...selection, id: "before-excerpt", diffRevision: "before" }],
+  },
+};
+
+export const AfterRevisionSelection: StoryObj<Props> = {
+  args: {
+    includeActiveNote: false,
+    selectedTextContexts: [{ ...selection, id: "after-excerpt", diffRevision: "after" }],
+  },
+};
+
+export const BeforeAndAfterRevisionSelections: StoryObj<Props> = {
+  args: {
+    includeActiveNote: false,
+    selectedTextContexts: [
+      {
+        ...selection,
+        id: "before-excerpt",
+        content: "Compare the interview findings with the survey results.",
+        diffRevision: "before",
+      },
+      {
+        ...selection,
+        id: "after-excerpt",
+        content: "Compare the survey findings with the interview results.",
+        diffRevision: "after",
+      },
+    ],
+  },
+};
+
 export const LongSelection: StoryObj<Props> = {
   args: {
     selectedTextContexts: [

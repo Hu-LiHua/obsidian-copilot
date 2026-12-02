@@ -1,4 +1,5 @@
 import { PromptContextEnvelope } from "@/context/PromptContextTypes";
+import type { DiffRevision } from "@/utils/diffRevision";
 import { TFile } from "obsidian";
 
 export interface FormattedDateTime {
@@ -19,6 +20,7 @@ export interface NoteSelectedTextContext extends BaseSelectedTextContext {
   startLine: number;
   endLine: number;
   instruction?: string;
+  diffRevision?: DiffRevision;
 }
 
 export interface WebSelectedTextContext extends BaseSelectedTextContext {

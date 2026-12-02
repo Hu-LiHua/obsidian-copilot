@@ -14,6 +14,7 @@ import {
 } from "lexical";
 import { ToolPillNode, $createToolPillNode, $isToolPillNode } from "./pills/ToolPillNode";
 import type { ModelSelector } from "@/components/ui/ModelSelector";
+import { mockTFile } from "@/__tests__/mockObsidian";
 let mockEditor: LexicalEditor;
 let mockMention: () => void;
 let mockModelSelectorProps: React.ComponentProps<typeof ModelSelector> | undefined;
@@ -30,14 +31,17 @@ jest.mock("@/components/ui/ModelSelector", () => ({
 jest.mock("@/components/chat-components/ContextControl", () => ({
   ContextControl: ({
     contextFolders,
+    activeNote,
     onAddToContext,
     onRemoveFromContext,
   }: {
     contextFolders: string[];
+    activeNote: { path: string } | null;
     onAddToContext: (category: string, data: { path: string }) => void;
     onRemoveFromContext: (category: string, data: string) => void;
   }) => (
     <>
+      <span data-testid="active-note">{activeNote?.path ?? ""}</span>
       <span data-testid="folder-badges">{contextFolders.join("|")}</span>
       <button type="button" onClick={() => onAddToContext("folders", { path: "Daily" })}>
         add Daily folder
@@ -145,6 +149,50 @@ describe("ChatInput", () => {
       expect(mockModelSelectorProps?.models).toEqual([]);
       expect(mockModelSelectorProps?.value).toBe("");
       expect(mockModelSelectorProps?.disabled).toBe(true);
+    });
+
+    it(`shows no Current note while a rendered diff carrier is the active file (https://github.com/Hu-LiHua/obsidian-copilot/issues/17)`, () => {
+      const carrier = mockTFile({
+        path: "assets/temp/after.md",
+        basename: "after",
+        extension: "md",
+      });
+      const app = {
+        workspace: { getActiveFile: () => carrier, on: jest.fn(), offref: jest.fn() },
+        vault: { getAbstractFileByPath: () => null },
+        metadataCache: { getFirstLinkpathDest: () => null },
+        plugins: {
+          getPlugin: (id: string) =>
+            id === "obsidian-git"
+              ? {
+                  resolveDiffCarrier: () => ({
+                    notePath: "Projects/Research.md",
+                    revision: "after",
+                  }),
+                }
+              : null,
+        },
+      };
+      render(composer("", [], { app: app as unknown as ChatInputProps["app"] }).node);
+
+      expect(screen.getByTestId("active-note").textContent).toBe("");
+    });
+
+    it(`shows the ordinary active note as the Current note (https://github.com/Hu-LiHua/obsidian-copilot/issues/17)`, () => {
+      const note = mockTFile({
+        path: "Projects/Research.md",
+        basename: "Research",
+        extension: "md",
+      });
+      const app = {
+        workspace: { getActiveFile: () => note, on: jest.fn(), offref: jest.fn() },
+        vault: { getAbstractFileByPath: () => null },
+        metadataCache: { getFirstLinkpathDest: () => null },
+        plugins: { getPlugin: () => null },
+      };
+      render(composer("", [], { app: app as unknown as ChatInputProps["app"] }).node);
+
+      expect(screen.getByTestId("active-note").textContent).toBe("Projects/Research.md");
     });
 
     it("shows the draft's folders as badges and adds or removes one in the draft (https://github.com/logancyang/obsidian-copilot/issues/3858)", () => {

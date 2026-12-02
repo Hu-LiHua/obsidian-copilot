@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { Notice } from "obsidian";
 import type { ResizeDirection } from "@/hooks/use-resizable";
 import { useSettingsValue, updateSetting } from "@/settings/model";
+import { getActiveNoteForChat } from "@/lib/diffCarrier";
 import { cleanMessageForCopy } from "@/utils";
 import { useChatModelPicker } from "@/components/chat-components/useChatModelPicker";
 import { useQuickAskSession } from "./useQuickAskSession";
@@ -27,7 +28,7 @@ export function QuickAskPanel({
   const chatAreaRef = useRef<HTMLDivElement>(null);
   const isChatPinnedToBottomRef = useRef(true);
 
-  const currentActiveFile = plugin.app.workspace.getActiveFile();
+  const currentActiveFile = getActiveNoteForChat(plugin.app);
   const filePathSnapshotRef = useRef<string | null>(currentActiveFile?.path ?? null);
   const filePathSnapshot = filePathSnapshotRef.current;
 

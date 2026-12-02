@@ -242,7 +242,11 @@ export function ContextSelectedTextBadge({
     (isWebSelection ? selectedText.title || selectedText.url : selectedText.noteTitle);
   const location = isWebSelection
     ? "Selection"
-    : formatExcerptLocationLabel(selectedText.startLine, selectedText.endLine);
+    : formatExcerptLocationLabel(
+        selectedText.startLine,
+        selectedText.endLine,
+        selectedText.diffRevision
+      );
   const source = isWebSelection ? selectedText.url : `${selectedText.notePath} (${location})`;
   const tooltipContent = (
     <div className="tw-max-h-60 tw-overflow-y-auto tw-text-left">

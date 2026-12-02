@@ -12,6 +12,7 @@ import {
 
 import { hasSelectedTextInstructions, SelectedTextContext, WebTabContext } from "@/types/message";
 import { isAllowedFileForNoteContext } from "@/utils";
+import { getActiveNoteForChat } from "@/lib/diffCarrier";
 import { getFileIdentityKey } from "@/utils/fileListUtils";
 import { CornerDownLeft, Square, X } from "lucide-react";
 import { App, TFile, TFolder } from "obsidian";
@@ -195,7 +196,7 @@ const ChatInput = React.forwardRef<ChatInputHandle, ChatInputProps>(function Cha
   const lexicalEditorRef = useRef<LexicalEditorType | null>(null);
   const [currentChain] = useChainType();
   const [currentActiveNote, setCurrentActiveNote] = useState<TFile | null>(() => {
-    const activeFile = app.workspace.getActiveFile();
+    const activeFile = getActiveNoteForChat(app);
     return isAllowedFileForNoteContext(activeFile) ? activeFile : null;
   });
   const [mentionedNotes, setMentionedNotes] = useState<
@@ -443,7 +444,7 @@ const ChatInput = React.forwardRef<ChatInputHandle, ChatInputProps>(function Cha
       window.clearTimeout(timeoutId);
 
       timeoutId = window.setTimeout(() => {
-        const activeNote = app.workspace.getActiveFile();
+        const activeNote = getActiveNoteForChat(app);
         setCurrentActiveNote(isAllowedFileForNoteContext(activeNote) ? activeNote : null);
       }, 100);
     };
@@ -454,7 +455,7 @@ const ChatInput = React.forwardRef<ChatInputHandle, ChatInputProps>(function Cha
       window.clearTimeout(timeoutId);
       app.workspace.offref(eventRef);
     };
-  }, [app.workspace]);
+  }, [app]);
 
   const onEditorReady = useCallback((editor: LexicalEditorType) => {
     lexicalEditorRef.current = editor;

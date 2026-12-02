@@ -391,6 +391,48 @@ describe("conversationHistory", () => {
       expect(block).toContain("the fan-out renderer drops context");
     });
 
+    it(`marks Before and After diff excerpts so a saved turn is never read as the live note (${"https://github.com/Hu-LiHua/obsidian-copilot/issues/17"})`, () => {
+      const msg = withContext(USER_SENDER, "compare the revisions", {
+        notes: [],
+        urls: [],
+        selectedTextContexts: [
+          {
+            id: "before-1",
+            sourceType: "note",
+            noteTitle: "Research",
+            notePath: "Projects/Research.md",
+            startLine: 2,
+            endLine: 3,
+            content: "**old words**",
+            diffRevision: "before",
+          },
+          {
+            id: "after-1",
+            sourceType: "note",
+            noteTitle: "Research",
+            notePath: "Projects/Research.md",
+            startLine: 2,
+            endLine: 3,
+            content: "*new words*",
+            diffRevision: "after",
+          },
+        ],
+      });
+      const block = buildConversationHistoryBlock(
+        [msg],
+        SAVED_HISTORY_MAX_CHARS,
+        null,
+        noSavedImages
+      )!.text;
+
+      expect(block).toContain(
+        "[selected from Research] (Projects/Research.md, lines 2-3, revision=&quot;before&quot;)\n**old words**"
+      );
+      expect(block).toContain(
+        "[selected from Research] (Projects/Research.md, lines 2-3, revision=&quot;after&quot;)\n*new words*"
+      );
+    });
+
     it("includes excerpt path, line range, and instruction in history when a reopened note omitted excerpt text (https://github.com/Hu-LiHua/obsidian-copilot/issues/3)", () => {
       const msg = withContext(USER_SENDER, "", {
         notes: [],
