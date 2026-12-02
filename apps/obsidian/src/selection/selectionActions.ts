@@ -1,4 +1,6 @@
-import { Notice, type App, type Editor, type TFile } from "obsidian";
+import { Notice, editorInfoField, type App, type Editor, type TFile } from "obsidian";
+import type { EditorView } from "@codemirror/view";
+import { lookupDiffCarrier, type DiffCarrierLocation } from "@/lib/diffCarrier";
 import { editorSelectionReport } from "@/selection/selectionWatcher";
 import {
   MAX_PINNED_SELECTIONS,
@@ -11,8 +13,46 @@ export interface ChatContextHost {
   activateChatViewForContext(): Promise<void>;
 }
 
-export function buildEditorSelectionReport(editor: Editor, file: TFile): KeyedSelection | null {
-  const report = editorSelectionReport({ editor, file });
+export interface EditorSelectionTarget {
+  editor: Editor;
+  file: TFile;
+  carrier?: DiffCarrierLocation;
+}
+
+// A diff pane edits a temporary carrier file, so the note behind its selection is the one obsidian-git
+// resolves, not the carrier path. Reading the file from the editor's own view keeps this working when the
+// workspace's active file is null or the carrier itself. An older host that cannot resolve the carrier
+// reports no target, so its temporary path never becomes a note excerpt.
+// https://github.com/Hu-LiHua/obsidian-copilot/issues/18
+export function resolveEditorSelectionTarget(
+  app: App,
+  editor: Editor,
+  file?: TFile | null
+): EditorSelectionTarget | null {
+  const info = (editor as { cm?: EditorView }).cm?.state.field(editorInfoField, false);
+  const targetFile = file ?? info?.file ?? null;
+  if (!targetFile) return null;
+
+  const lookup = lookupDiffCarrier(app, targetFile.path);
+  if (lookup.type === "unresolvedCarrier") return null;
+  return {
+    editor,
+    file: targetFile,
+    ...(lookup.type === "carrier" ? { carrier: lookup.location } : {}),
+  };
+}
+
+export function buildResolvedEditorSelectionReport(
+  app: App,
+  editor: Editor,
+  file?: TFile | null
+): KeyedSelection | null {
+  const target = resolveEditorSelectionTarget(app, editor, file);
+  if (!target) return null;
+  const report = editorSelectionReport(
+    { editor: target.editor, file: target.file },
+    target.carrier
+  );
   return report?.context ? report : null;
 }
 

@@ -568,8 +568,8 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
     registerCommands(this, publishFile);
 
     this.registerEvent(
-      this.app.workspace.on("editor-menu", (menu: Menu) => {
-        registerContextMenu(menu, this.app);
+      this.app.workspace.on("editor-menu", (menu: Menu, _editor, info) => {
+        registerContextMenu(menu, this.app, info);
       })
     );
 

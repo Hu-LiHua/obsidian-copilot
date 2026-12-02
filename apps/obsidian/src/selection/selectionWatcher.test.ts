@@ -16,6 +16,8 @@ import {
 } from "@/selection/selectionStore";
 import {
   editorSelectionReport,
+  focusedEditorInfo,
+  focusedEditorView,
   readingSelectionReport,
   watchSelections,
 } from "@/selection/selectionWatcher";
@@ -28,6 +30,7 @@ const ISSUE_794 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/
 const ISSUE_7 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/7";
 const ISSUE_11 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/11";
 const ISSUE_17 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/17";
+const ISSUE_18 = "https://github.com/Hu-LiHua/obsidian-copilot/issues/18";
 
 const research = { path: "Research.md", basename: "Research" };
 
@@ -214,6 +217,32 @@ describe("selectionWatcher", () => {
         context: { noteTitle: "Research", notePath: "Projects/Research.md" },
       });
       expect(report?.context).not.toHaveProperty("diffRevision");
+    });
+  });
+
+  describe("focusedEditorView()", () => {
+    it(`finds the CodeMirror view that owns the focused editor (${ISSUE_18})`, () => {
+      const cm = openNoteEditor([], "Research text", research);
+      cm.focus();
+
+      expect(focusedEditorView(document)).toBe(cm);
+    });
+
+    it(`reports no editor when focus is outside CodeMirror (${ISSUE_18})`, () => {
+      const button = document.createElement("button");
+      document.body.append(button);
+      button.focus();
+
+      expect(focusedEditorView(document)).toBeNull();
+    });
+  });
+
+  describe("focusedEditorInfo()", () => {
+    it(`reads the note behind the focused editor's own view (${ISSUE_18})`, () => {
+      const cm = openNoteEditor([], "Research text", research);
+      cm.focus();
+
+      expect(focusedEditorInfo(document)).toMatchObject({ file: research });
     });
   });
 

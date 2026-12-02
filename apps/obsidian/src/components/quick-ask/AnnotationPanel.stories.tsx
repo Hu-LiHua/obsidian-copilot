@@ -23,6 +23,20 @@ export const SingleLineLocation: StoryObj<AnnotationPanelProps> = {
   },
 };
 
+export const BeforeRevisionLocation: StoryObj<AnnotationPanelProps> = {
+  args: {
+    locationLabel: "Before L12-15",
+    initialInstruction: "Explain what this older wording was trying to say.",
+  },
+};
+
+export const AfterRevisionLocation: StoryObj<AnnotationPanelProps> = {
+  args: {
+    locationLabel: "After L12",
+    initialInstruction: "Tighten this sentence without changing the meaning.",
+  },
+};
+
 export const MultiLineDraft: StoryObj<AnnotationPanelProps> = {
   args: {
     locationLabel: "L225-234",

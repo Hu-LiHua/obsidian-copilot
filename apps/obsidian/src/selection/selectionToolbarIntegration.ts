@@ -2,15 +2,19 @@ import { Notice, editorInfoField } from "obsidian";
 import type { App, Editor, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import { v4 as uuidv4 } from "uuid";
+import { noteTitleFromPath } from "@/lib/diffCarrier";
 import { logWarn } from "@/logger";
 import {
   addSelectionToChatContext,
+  resolveEditorSelectionTarget,
   tryPinSelection,
   type ChatContextHost,
+  type EditorSelectionTarget,
 } from "@/selection/selectionActions";
 import {
+  diffSelectionLocation,
   getPinnedSelectionInstruction,
-  noteSelectionKey,
+  selectionKeyFor,
   type KeyedSelection,
 } from "@/selection/selectionStore";
 import { formatExcerptLocationLabel } from "@/utils/excerptLocation";
@@ -75,63 +79,71 @@ function findToolbarApi(app: App): SelectionToolbarApi | null {
 
 // The toolbar host resolves an editor selection from the DOM selection, which carries the CodeMirror view
 // but no editor and no file, so the note behind the selection is read from Obsidian's own field on that view.
+// A rendered diff pane resolves through obsidian-git to the real note and revision instead of its carrier.
 // https://github.com/Hu-LiHua/obsidian-copilot/issues/1
+// https://github.com/Hu-LiHua/obsidian-copilot/issues/18
 function resolveSelectionTarget(
+  app: App,
   ctx: ToolbarSelectionContext
-): { editor: Editor; file: TFile } | null {
+): EditorSelectionTarget | null {
   const info = ctx.view?.state.field(editorInfoField, false);
   const editor = ctx.editor ?? info?.editor;
   const file = ctx.file ?? info?.file;
   if (!editor || !file) return null;
-  return { editor, file };
+  return resolveEditorSelectionTarget(app, editor, file);
 }
 
 function resolveEditorView(ctx: ToolbarSelectionContext): EditorView | null {
-  if (ctx.view) return ctx.view;
-  const target = resolveSelectionTarget(ctx);
-  return (target?.editor as { cm?: EditorView } | undefined)?.cm ?? null;
+  return ctx.view ?? ctx.editor?.cm ?? null;
 }
 
 function toolbarSelectionReport(
+  app: App,
   ctx: ToolbarSelectionContext
 ): { selection: KeyedSelection; from: number; to: number } | null {
-  const target = resolveSelectionTarget(ctx);
+  const target = resolveSelectionTarget(app, ctx);
   if (!target || ctx.from === undefined || ctx.to === undefined) return null;
 
   const from = Math.min(ctx.from, ctx.to);
   const to = Math.max(ctx.from, ctx.to);
-  const { editor, file } = target;
+  const { editor, file, carrier } = target;
   const start = editor.offsetToPos(from);
   const end = editor.offsetToPos(to);
   const content = editor.getRange(start, end);
   if (!content.trim()) return null;
 
+  // A diff pane and the live note can show identical lines, so the real note path and revision qualify the
+  // selection's location; the carrier path itself never becomes an excerpt.
+  // https://github.com/Hu-LiHua/obsidian-copilot/issues/18
+  const notePath = carrier?.notePath ?? file.path;
+  const location = carrier ? diffSelectionLocation(notePath, carrier.revision) : notePath;
   return {
     from,
     to,
     selection: {
-      location: file.path,
-      key: noteSelectionKey(file.path, start, end),
+      location,
+      key: selectionKeyFor(location, start, end),
       context: {
         id: uuidv4(),
         content,
         sourceType: "note",
-        noteTitle: file.basename,
-        notePath: file.path,
+        noteTitle: carrier ? noteTitleFromPath(notePath) : file.basename,
+        notePath,
         startLine: start.line + 1,
         endLine: end.line + 1,
+        ...(carrier?.revision ? { diffRevision: carrier.revision } : {}),
       },
     },
   };
 }
 
-function hasUsableEditorSelection(ctx: ToolbarSelectionContext): boolean {
+function hasUsableEditorSelection(app: App, ctx: ToolbarSelectionContext): boolean {
   return (
     ctx.surface === "editor" &&
     ctx.from !== undefined &&
     ctx.to !== undefined &&
     Boolean(ctx.text.trim()) &&
-    resolveSelectionTarget(ctx) !== null
+    resolveSelectionTarget(app, ctx) !== null
   );
 }
 
@@ -157,9 +169,9 @@ export function registerSelectionToolbarIntegration(plugin: ToolbarHost): void {
           group: "copilot",
           groupOrder: 100,
           order: 1,
-          isAvailable: hasUsableEditorSelection,
+          isAvailable: (ctx) => hasUsableEditorSelection(plugin.app, ctx),
           run: (ctx) => {
-            const report = toolbarSelectionReport(ctx);
+            const report = toolbarSelectionReport(plugin.app, ctx);
             if (!report) {
               new Notice("No text selected");
               return;
@@ -180,12 +192,12 @@ export function registerSelectionToolbarIntegration(plugin: ToolbarHost): void {
           // do not offer it.
           // https://github.com/Hu-LiHua/obsidian-copilot/issues/3
           isAvailable: (ctx) =>
-            hasUsableEditorSelection(ctx) &&
+            hasUsableEditorSelection(plugin.app, ctx) &&
             Boolean(plugin.canAnnotateSelection?.()) &&
             typeof plugin.showSelectionAnnotation === "function" &&
             resolveEditorView(ctx) !== null,
           run: (ctx) => {
-            const report = toolbarSelectionReport(ctx);
+            const report = toolbarSelectionReport(plugin.app, ctx);
             const view = resolveEditorView(ctx);
             if (!report || !view || typeof plugin.showSelectionAnnotation !== "function") {
               new Notice("No text selected");
@@ -197,7 +209,11 @@ export function registerSelectionToolbarIntegration(plugin: ToolbarHost): void {
               view,
               from: report.from,
               to: report.to,
-              locationLabel: formatExcerptLocationLabel(context.startLine, context.endLine),
+              locationLabel: formatExcerptLocationLabel(
+                context.startLine,
+                context.endLine,
+                context.diffRevision
+              ),
               initialInstruction: getPinnedSelectionInstruction(report.selection.key),
               onSubmit: (instruction) =>
                 tryPinSelection({

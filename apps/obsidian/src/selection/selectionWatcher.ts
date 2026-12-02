@@ -44,6 +44,24 @@ export function editorSelectionReport(
   };
 }
 
+// Commands resolve their selection from the editor the user last focused instead of the workspace's active
+// file, because a Rendered Diff View pane keeps its own CodeMirror view and reports a null or carrier file.
+// https://github.com/Hu-LiHua/obsidian-copilot/issues/18
+export function focusedEditorView(doc: Document): EditorView | null {
+  const active = doc.activeElement;
+  const editorDom = active instanceof Element ? active.closest(".cm-editor") : null;
+  if (!editorDom) return null;
+  try {
+    return EditorView.findFromDOM(editorDom as HTMLElement);
+  } catch {
+    return null;
+  }
+}
+
+export function focusedEditorInfo(doc: Document): MarkdownFileInfo | null {
+  return focusedEditorView(doc)?.state.field(editorInfoField, false) ?? null;
+}
+
 export function readingSelectionReport(app: App, doc: Document): SelectionReport | null {
   const selection = doc.getSelection();
   const anchor = selection?.anchorNode;

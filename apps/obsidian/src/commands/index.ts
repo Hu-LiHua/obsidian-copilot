@@ -29,13 +29,17 @@ import { getSettings } from "@/settings/model";
 import { WebSelectedTextContext } from "@/types/message";
 import { isSourceModeOn } from "@/utils";
 import { isDesktopRuntime } from "@/utils/desktopRuntime";
-import { Editor, MarkdownView, Notice, TFile } from "obsidian";
+import { lookupDiffCarrier } from "@/lib/diffCarrier";
+import { Editor, MarkdownView, Notice, TFile, type App } from "obsidian";
 import { v4 as uuidv4 } from "uuid";
 import { COMMAND_IDS, COMMAND_ICONS, COMMAND_NAMES, CommandId } from "@/constants";
 import {
   addSelectionToChatContext,
-  buildEditorSelectionReport,
+  buildResolvedEditorSelectionReport,
+  resolveEditorSelectionTarget,
+  type EditorSelectionTarget,
 } from "@/selection/selectionActions";
+import { focusedEditorInfo } from "@/selection/selectionWatcher";
 import { webSelectionReport } from "@/services/webViewerService/webViewerServiceSelection";
 
 type PublishFile = (file: TFile) => void;
@@ -83,6 +87,42 @@ function addCheckCommand(
     icon: COMMAND_ICONS[id],
     checkCallback: callback,
   });
+}
+
+// A selection is resolved from the focused CodeMirror view first: a Rendered Diff View pane hosts its own
+// editor while the workspace's active file is null or the pane's temporary carrier. The active editor and
+// active Markdown view remain fallbacks for a command palette that holds focus elsewhere.
+// https://github.com/Hu-LiHua/obsidian-copilot/issues/18
+function activeSelectionTarget(app: App): EditorSelectionTarget | null {
+  const focused = focusedEditorInfo(activeDocument);
+  if (focused?.editor) {
+    const target = resolveEditorSelectionTarget(app, focused.editor, focused.file);
+    if (target) return target;
+  }
+
+  const activeEditor = app.workspace.activeEditor;
+  if (activeEditor?.editor) {
+    const target = resolveEditorSelectionTarget(app, activeEditor.editor, activeEditor.file);
+    if (target) return target;
+  }
+
+  const activeView = app.workspace.getActiveViewOfType(MarkdownView);
+  if (activeView?.editor) {
+    return resolveEditorSelectionTarget(app, activeView.editor, activeView.file);
+  }
+  return null;
+}
+
+// Quick Ask and quick commands rewrite the note in place, which a temporary diff snapshot must never receive.
+// https://github.com/Hu-LiHua/obsidian-copilot/issues/18
+function isDiffCarrierActive(app: App): boolean {
+  const focused = focusedEditorInfo(activeDocument);
+  const path =
+    focused?.file?.path ??
+    app.workspace.activeEditor?.file?.path ??
+    app.workspace.getActiveViewOfType(MarkdownView)?.file?.path ??
+    app.workspace.getActiveFile()?.path;
+  return path ? lookupDiffCarrier(app, path).type !== "note" : false;
 }
 
 export function registerCommands(plugin: CopilotPlugin, publish: PublishFile) {
@@ -154,6 +194,10 @@ export function registerCommands(plugin: CopilotPlugin, publish: PublishFile) {
   }
 
   addCheckCommand(plugin, COMMAND_IDS.TRIGGER_QUICK_COMMAND, (checking: boolean) => {
+    if (isDiffCarrierActive(plugin.app)) {
+      return false;
+    }
+
     const activeView = plugin.app.workspace.getActiveViewOfType(MarkdownView);
 
     if (checking) {
@@ -275,20 +319,23 @@ export function registerCommands(plugin: CopilotPlugin, publish: PublishFile) {
     }
   });
 
-  addEditorCommand(plugin, COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT, async (editor: Editor) => {
-    const file = plugin.app.workspace.getActiveFile();
-    if (!file) {
-      new Notice("No active file");
-      return;
+  addCheckCommand(plugin, COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT, (checking) => {
+    const target = activeSelectionTarget(plugin.app);
+    const selection = target
+      ? buildResolvedEditorSelectionReport(plugin.app, target.editor, target.file)
+      : null;
+
+    if (checking) {
+      return target !== null;
     }
 
-    const selection = buildEditorSelectionReport(editor, file);
     if (!selection) {
-      new Notice("No text selected");
-      return;
+      new Notice(target ? "No text selected" : "No active file");
+      return false;
     }
 
-    await addSelectionToChatContext(plugin, selection);
+    void addSelectionToChatContext(plugin, selection);
+    return true;
   });
 
   addCommand(plugin, COMMAND_IDS.ADD_WEB_SELECTION_TO_CHAT_CONTEXT, async () => {
@@ -364,6 +411,10 @@ export function registerCommands(plugin: CopilotPlugin, publish: PublishFile) {
   });
 
   addCheckCommand(plugin, COMMAND_IDS.TRIGGER_QUICK_ASK, (checking: boolean) => {
+    if (isDiffCarrierActive(plugin.app)) {
+      return false;
+    }
+
     const activeView = plugin.app.workspace.getActiveViewOfType(MarkdownView);
 
     if (checking) {
